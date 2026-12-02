@@ -1,6 +1,6 @@
 # rob-box: Vitae Lab kit box for Rob
 
-Brief opened 2026-12-02. Status: **waiting for Gate 1** (options/colours.png + preview.png sent; colour scheme not picked).
+Brief opened 2026-12-02. Status: **4 Stone & Red picked; waiting for final Gate 1 OK (preview.png) and the 10 mL vial size**.
 
 ## Request (Roman, 2026-12-02)
 "design box similar to Jamals, should say Rob, has 4 3ml vials, 2 for 10 ml vials, one pen injector, space for
@@ -53,3 +53,28 @@ T8 empty, T9 Red 116.
 3. Coral Reef: frame Orange 205/291, fins + lid Cyan 76/186, letters Charcoal 5/39, accent Orange. Safe.
 4. Stone & Red: shell Red 94/116, tray Ivory 142/173, fins Charcoal 18 + letters 5 = 23/39, lid Ash 58/69, accent
    Red. Red and grey within ~20 g: weigh those spools before choosing it.
+
+## 2026-12-02: Roman picked "4" (Stone & Red)
+final.py writes final/*.stl (print pose) per filament, all Bambu PLA Matte:
+| part | filament | tool | est. g |
+|---|---|---|---|
+| body-red (outer shell: walls, floor) | Scarlet Red | 9 | 94 |
+| lid-red (helix, underline) | Scarlet Red | 9 | 0.2 |
+| body-ivory (inner tray: dividers, cradle, vial block, posts) | Ivory White | 4 | 142 |
+| body-charcoal (fin panels) | Charcoal | 6 | 18 |
+| lid-charcoal (VL, Vitae Lab, R O B, pinstripe, lip) | Charcoal | 6 | 5 |
+| lid-ash (lid) | Ash Gray | 7 | 58 |
+Stock (dashboard minus Jamal's box): red 116, ivory 173, charcoal 39, ash 69. Red (~94 + brim + tower share) and ash
+(~58 + tower share) leave ~10-20 g: read the AMS gauge or weigh those two spools before slicing; stop if the slice
+shows less than 10 g spare on either.
+Tried moving the floor's top 0.6 mm into the tray so compartment floors show ivory: red only dropped 1 g and ivory rose
+to 165 g (of 173), so reverted. Compartment floors stay red (like Jamal's red interior).
+
+## Print plan (step 6, for the Mac session)
+- Plate: Textured PEI (or SuperTack if it has arrived: better grip for a 172 mm part). Body upright; lid top face down,
+  15 mm in front of the body (plate/ and final/ are already in that pose). 5 mm outer brim.
+- Process: `0.20mm Standard @BBL H3C`, wall_loops 4, sparse infill 15 %, no supports (only overhangs are the window
+  ceilings over the fin panels, max 1.5 mm, and the 0.4 bottom chamfer). Prime tower on.
+- Import all six final/*.stl as one object with multiple parts; assign filaments per the table; slice in the app
+  (the CLI would arrange them apart). Run the plate check (pieces: body, lid, tower).
+- After the print: glue 8 magnets (6 x 2) into the corner pockets, matching polarity lid to body.
