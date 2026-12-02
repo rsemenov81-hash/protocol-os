@@ -9,8 +9,10 @@ import { chromium, webkit } from 'playwright';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const client = process.env.PROTOCOL_CLIENT || 'scott';
-assert.ok(['scott', 'trey', 'jamal'].includes(client));
-const clientTitle = { scott: 'Scott', trey: 'Trey', jamal: 'Jamal' }[client];
+assert.ok(['scott', 'trey', 'jamal', 'rob'].includes(client));
+const clientTitle = { scott: 'Scott', trey: 'Trey', jamal: 'Jamal', rob: 'Rob' }[client];
+// Rob's app is Scott's frontend under another name; it loads Scott's shared photographs and films.
+const scottLike = client === 'scott' || client === 'rob';
 const scottRoot = resolve(root, client);
 const output = resolve(root, '.playwright', client);
 await mkdir(output, { recursive: true });
@@ -78,9 +80,11 @@ const server = createServer(async (req, res) => {
       if (pathname === '/api/admin') return json(403, { error: 'Administrator access required' });
       return json(404, { error: 'Unknown fixture route' });
     }
-    if (!pathname.startsWith(`/${client}/`)) { res.writeHead(404); return res.end(); }
-    const filename = resolve(scottRoot, '.' + decodeURIComponent(pathname.slice(('/' + client).length)), pathname.endsWith('/') ? 'index.html' : '');
-    if (!filename.startsWith(scottRoot + sep)) { res.writeHead(403); return res.end(); }
+    const shared = client === 'rob' && pathname.startsWith('/scott/assets/');
+    if (!shared && !pathname.startsWith(`/${client}/`)) { res.writeHead(404); return res.end(); }
+    const base = shared ? resolve(root, 'scott') : scottRoot;
+    const filename = resolve(base, '.' + decodeURIComponent(pathname.slice((shared ? '/scott' : '/' + client).length)), pathname.endsWith('/') ? 'index.html' : '');
+    if (!filename.startsWith(base + sep)) { res.writeHead(403); return res.end(); }
     const content = filename === resolve(scottRoot, 'index.html')
       ? originalHTML.replace(apiDeclaration, `const API = '${origin}/api';`)
       : await readFile(filename);
@@ -288,7 +292,7 @@ async function runBrowser(name, engine) {
     assert.equal(logWrites, 2);
     check('logged dose can be removed and reconciles with the fixture');
 
-    if (client !== 'scott') {
+    if (!scottLike) {
       state.compounds = [{ id: 'fractional', name: 'Fractional IU fixture', active: true, unit: 'IU', doseMcg: 2.5, mcgPerUnit: 0.1, timing: 'Morning', schedule: { days: [0,1,2,3,4,5,6] } }];
       await page.reload();
       await tab(page, 'Today').waitFor();
