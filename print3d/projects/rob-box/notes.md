@@ -1,6 +1,6 @@
 # rob-box: Vitae Lab kit box for Rob
 
-Brief opened 2026-12-02. Status: **4 Stone & Red picked; waiting for final Gate 1 OK (preview.png) and the 10 mL vial size**.
+Brief opened 2026-12-02. Status: **Gate 1 approved 2026-12-02; Roman said "start printing"; slice + print to run on the Mac**.
 
 ## Request (Roman, 2026-12-02)
 "design box similar to Jamals, should say Rob, has 4 3ml vials, 2 for 10 ml vials, one pen injector, space for
@@ -78,3 +78,12 @@ to 165 g (of 173), so reverted. Compartment floors stay red (like Jamal's red in
 - Import all six final/*.stl as one object with multiple parts; assign filaments per the table; slice in the app
   (the CLI would arrange them apart). Run the plate check (pieces: body, lid, tower).
 - After the print: glue 8 magnets (6 x 2) into the corner pockets, matching polarity lid to body.
+
+## Gate 1 (2026-12-02)
+Roman: "approved, 10 ml - same as jamal's. start printing". Jamal's box had no 10 mL vials; the 10 mL vials are the
+ones Sean's box (same shell family, 46 mm body) already holds, so they are no taller than ~54 mm. Rob's wells take
+up to 24.5 x 55 (well 25.6 to the floor, lid ceiling 57.6), so no change. Still ASSUMED: pads 51 x 51, no pen clip,
+135 mm syringes (Jamal's fit check will settle them).
+Gate 2: "start printing" is the go for this one job, provided the Mac session sees the printer idle, an empty plate
+on the camera, and red/ivory/charcoal/ash on tools 9/4/6/7, and the slice leaves >= 10 g spare on red and ash.
+Anything else: stop and ask Roman.
