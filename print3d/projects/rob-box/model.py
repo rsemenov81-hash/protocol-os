@@ -23,7 +23,7 @@ from matplotlib.textpath import TextPath
 from matplotlib.font_manager import FontProperties
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[2]
+LOGO = HERE / "assets/vitae-logo.png"  # copy of jamal/assets/vitae-logo.png, kept here so the folder builds anywhere
 M, CS = m3d.Manifold, m3d.CrossSection
 m3d.set_circular_segments(64)
 
@@ -212,7 +212,7 @@ def logo_sections(width):
     """Vitae Lab logo (VL mark + wordmark, tagline dropped) traced from jamal/assets/vitae-logo.png.
     Returns (main, accent) CrossSections centred on the origin, `width` mm wide. main = VL + 'Vitae Lab',
     accent = helix."""
-    im = np.array(Image.open(REPO / "jamal/assets/vitae-logo.png").convert("RGBA")).astype(float)
+    im = np.array(Image.open(LOGO).convert("RGBA")).astype(float)
     a = im[..., 3] > 100
     teal = a & (im[..., 1] > im[..., 0] + 40)
     cream = a & ~teal
