@@ -9,10 +9,10 @@ import { chromium, webkit } from 'playwright';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const client = process.env.PROTOCOL_CLIENT || 'scott';
-assert.ok(['scott', 'trey', 'jamal', 'rob'].includes(client));
-const clientTitle = { scott: 'Scott', trey: 'Trey', jamal: 'Jamal', rob: 'Rob' }[client];
-// Rob's app is Scott's frontend under another name; it loads Scott's shared photographs and films.
-const scottLike = client === 'scott' || client === 'rob';
+assert.ok(['scott', 'trey', 'jamal', 'rob', 'sean'].includes(client));
+const clientTitle = { scott: 'Scott', trey: 'Trey', jamal: 'Jamal', rob: 'Rob', sean: 'Sean' }[client];
+// Rob's and Sean's apps are Scott's frontend under another name; they load Scott's shared photographs and films.
+const scottLike = ['scott', 'rob', 'sean'].includes(client);
 const scottRoot = resolve(root, client);
 const output = resolve(root, '.playwright', client);
 await mkdir(output, { recursive: true });
@@ -80,7 +80,7 @@ const server = createServer(async (req, res) => {
       if (pathname === '/api/admin') return json(403, { error: 'Administrator access required' });
       return json(404, { error: 'Unknown fixture route' });
     }
-    const shared = client === 'rob' && pathname.startsWith('/scott/assets/');
+    const shared = scottLike && client !== 'scott' && pathname.startsWith('/scott/assets/');
     if (!shared && !pathname.startsWith(`/${client}/`)) { res.writeHead(404); return res.end(); }
     const base = shared ? resolve(root, 'scott') : scottRoot;
     const filename = resolve(base, '.' + decodeURIComponent(pathname.slice((shared ? '/scott' : '/' + client).length)), pathname.endsWith('/') ? 'index.html' : '');

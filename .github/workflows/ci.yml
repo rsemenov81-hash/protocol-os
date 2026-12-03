@@ -89,6 +89,9 @@ jobs:
       - name: Rob browser regression suite
         run: npm run e2e:rob
 
+      - name: Sean browser regression suite
+        run: npm run e2e:sean
+
       - name: Upload e2e screenshots and downloads
         if: failure()
         uses: actions/upload-artifact@v4

@@ -16,6 +16,7 @@ through a Cloudflare Worker and read access for Claude through that Worker's MCP
 | `trey/`, `jamal/`, `kris/` | Simplified two-person apps (Roman as admin, the client logs doses), each a single hand-written `index.html` on its own Cloudflare Worker. `kris/worker.js` and `kris/DEPLOY.md` are Kris's worker and its setup steps. |
 | `scott/` | The same two-person app for Scott, plus Supplements and Meds tabs and push reminders (`sw.js`, manifest, icons; the worker's cron sends them). `scott/worker.js` and `scott/DEPLOY.md` are his worker and its setup steps. |
 | `rob/` | Scott's app under Rob's name, on its own `rob-protocol` Worker; shares `scott/assets/`. The regimen is private (empty seed). `rob/DEPLOY.md` covers setup and the reminder-cron limit. |
+| `sean/` | The same build for Sean on its own `sean-protocol` Worker (`SEAN_KV`); private regimen, empty seed. `sean/DEPLOY.md`. |
 | `tests/` | Unit tests (`node --test`), the browser walkthrough and the cloud-sync scenarios (Playwright). See `tests/README.md`. |
 
 ## Working on it
