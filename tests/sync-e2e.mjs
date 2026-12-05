@@ -31,6 +31,8 @@ const FIXTURE = {
     { id: 'v_t', peptideId: 'testosterone', peptideName: 'Testosterone Cyp 200 mg/mL', mgPerVial: 2000, diluentMl: 10, totalMcg: 2000000, remainingMcg: 1500000, mcgPerMl: 200000, mcgPerUnit: 2000, unitsPerDose: 10, doseMcg: 20000, active: true, formType: 'liquid', reconstitutedAt: '2026-05-29T12:00:00.000Z' },
   ],
   logs: [],
+  // m3 (Dec 5, pinned to real dates) would finish the testosterone this scenario logs; engine.test.mjs covers it.
+  meta: { migrations: ['m3_roman_prop_mast_tren_clen_2026-12'] },
 };
 
 const results = [];
@@ -69,6 +71,7 @@ const newCtx = async (browser, seed) => {
       localStorage.setItem('protocol_os_protocols', JSON.stringify(fx.protocols));
       localStorage.setItem('protocol_os_vials', JSON.stringify(fx.vials));
       localStorage.setItem('protocol_os_logs', JSON.stringify(fx.logs));
+      if (fx.meta) localStorage.setItem('protocol_os_meta', JSON.stringify(fx.meta));
       localStorage.setItem('protocol_os_loaded_v4', 'true');
       localStorage.setItem('protocol_os_active_profile', 'Roman');
       localStorage.setItem('protocol_os_sync_url', 'https://sync.test');

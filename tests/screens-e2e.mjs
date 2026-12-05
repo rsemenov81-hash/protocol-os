@@ -33,8 +33,8 @@ const FIXTURE = {
     { id: 'v_ss', peptideId: 'ss31', peptideName: 'SS-31', mgPerVial: 10, diluentMl: 2, totalMcg: 10000, remainingMcg: 6000, mcgPerMl: 5000, mcgPerUnit: 50, unitsPerDose: 40, doseMcg: 2000, active: true, formType: 'liquid' },
   ],
   logs: [],
-  // m2 (Roman's HGH + Tren back-fill) would add two compounds to this screen fixture; screens stay at four.
-  meta: { migrations: ['m2_roman_hgh_tren_2026-11'] },
+  // m2 (HGH + Tren back-fill) and m3 (Dec 5 stack change) would reshape this screen fixture; screens stay at four.
+  meta: { migrations: ['m2_roman_hgh_tren_2026-11', 'm3_roman_prop_mast_tren_clen_2026-12'] },
 };
 const results = [];
 const check = (name, ok, detail) => { results.push({ name, ok: !!ok }); console.log((ok ? 'ok   ' : 'FAIL ') + name + (!ok && detail ? ' — ' + detail : '')); };
