@@ -49,6 +49,7 @@ export function seedLocalStorage({ keys, profile, fixture }) {
   localStorage.setItem(keys.protocols, JSON.stringify(fixture.protocols));
   localStorage.setItem(keys.vials, JSON.stringify(fixture.vials));
   localStorage.setItem(keys.logs, JSON.stringify(fixture.logs));
+  if (fixture.meta) localStorage.setItem(keys.meta, JSON.stringify(fixture.meta));
   localStorage.setItem(keys.loaded, 'true');
   localStorage.setItem(keys.profile, profile);
   localStorage.setItem('__seeded', '1');

@@ -33,7 +33,9 @@ if (!existsSync(INDEX)) {
 const today = todayDk();
 const tomorrow = addDays(today, 1);
 const yesterday = addDays(today, -1);
-const FIXTURE = romanFixture(today);
+// m3 (Dec 5: testosterone → propionate, Masteron, Tren, Clen) is pinned to real dates and would finish
+// this fixture's testosterone, which the walkthrough below drives; it is covered in engine.test.mjs.
+const FIXTURE = { ...romanFixture(today), meta: { migrations: ['m3_roman_prop_mast_tren_clen_2026-12'] } };
 
 const results = [];
 function check(name, ok, detail) {

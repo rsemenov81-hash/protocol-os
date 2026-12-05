@@ -113,6 +113,9 @@ const PEPTIDE_DB = [
   {id:"deca",name:"Deca (Nandrolone Decanoate)",category:"Anabolic",icon:"💉",oil:true,purpose:"Long-ester injectable nandrolone (~6–8 day half-life): strong anabolic signal, joint/connective-tissue comfort, low aromatization but progestogenic.",benefits:["Mass and strength","Joint comfort","Collagen synthesis"],protocol:{doseRange:"100–400 mg/week (1–2 shots)",defaultDoseMcg:200000,timing:"Same day(s) weekly",cycle:"10–16 weeks",cycleDays:84,route:"IM"},reconstitution:{typicalVialMg:2000,defaultDiluentMl:10},synergy:["Testosterone (always a T base)","HCG"],avoid:["Running without testosterone","Other 19-nors (NPP/Tren) concurrently"],contraindications:["Prolactin / libido suppression","Polycythemia — monitor HCT","Prostate cancer"]},
   {id:"npp",name:"NPP (Nandrolone Phenylpropionate)",category:"Anabolic",icon:"💉",oil:true,purpose:"Short-ester nandrolone (~2–3 day half-life): Deca's anabolic and joint profile with faster clearance and tighter dose control.",benefits:["Mass and strength","Joint comfort","Fast on / fast off"],protocol:{doseRange:"50–100 mg every other day",defaultDoseMcg:100000,timing:"EOD or Mon/Wed/Fri",cycle:"8–12 weeks",cycleDays:70,route:"IM"},reconstitution:{typicalVialMg:1000,defaultDiluentMl:10},synergy:["Testosterone base","HCG"],avoid:["Running without testosterone","Deca at the same time"],contraindications:["Prolactin / libido suppression","Polycythemia — monitor HCT","Prostate cancer"]},
   {id:"tren-ace",name:"Trenbolone Acetate",category:"Anabolic",icon:"💉",oil:true,purpose:"Short-ester 19-nor androgen (~1–2 day half-life): very strong anabolic and androgenic signal, does not aromatize but is progestogenic.",benefits:["Lean mass and strength","Recomposition","Fast on / fast off"],protocol:{doseRange:"10–50 mg daily or EOD",defaultDoseMcg:15000,timing:"Daily, same time",cycle:"6–10 weeks",cycleDays:56,route:"IM"},reconstitution:{typicalVialMg:1000,defaultDiluentMl:10},synergy:["Testosterone base","HCG"],avoid:["Running without testosterone","Stacking with other 19-nors (NPP / Deca) without labs"],contraindications:["Kidney strain — watch creatinine / eGFR","Blood pressure and lipids (HDL drop)","Prolactin / libido, sleep and mood","Polycythemia — monitor HCT"]},
+  {id:"testosterone-propionate",name:"Testosterone Propionate",category:"Hormone",icon:"⚡",oil:true,purpose:"Short-ester testosterone (~1–2 day half-life): fast on / fast off, so it is injected daily or EOD for steady levels.",benefits:["Muscle","Libido","Mood","Energy","Fast dose control"],protocol:{doseRange:"10–30 mg daily · 50–100 mg EOD",defaultDoseMcg:10000,timing:"Daily AM",cycle:"Ongoing / 8–12 weeks",cycleDays:84,route:"SubQ or IM"},reconstitution:{typicalVialMg:1000,defaultDiluentMl:10},synergy:["HCG","Anastrozole only if E2 runs high"],avoid:["Long gaps between shots (short ester)","Skipping bloodwork"],contraindications:["Polycythemia (monitor HCT)","Prostate cancer","Untreated sleep apnea"]},
+  {id:"masteron",name:"Masteron (Drostanolone Propionate)",category:"Anabolic",icon:"💉",oil:true,purpose:"DHT-derived short-ester injectable (~2 day half-life): non-aromatizing, mildly anti-estrogenic hardening agent.",benefits:["Hardness and density","No aromatization / water","Libido and mood on a cycle"],protocol:{doseRange:"10–50 mg daily · 300–400 mg/week",defaultDoseMcg:10000,timing:"Daily or EOD, same time",cycle:"6–10 weeks",cycleDays:56,route:"IM or SubQ"},reconstitution:{typicalVialMg:1000,defaultDiluentMl:10},synergy:["Testosterone base","Trenbolone / Primobolan (dry stack)"],avoid:["Running without testosterone"],contraindications:["Hair loss (DHT-derived)","Lipids (HDL drop)","Prostate"]},
+  {id:"clenbuterol",name:"Clenbuterol",category:"Metabolic",icon:"💊",purpose:"Oral β2-adrenergic agonist (~36 h half-life): raises resting energy expenditure and lipolysis; tolerance builds within ~2 weeks.",benefits:["Fat loss","Lean-mass sparing in a deficit","Bronchodilation"],protocol:{doseRange:"20–80 mcg/day (start low, titrate)",defaultDoseMcg:20,timing:"Morning (keeps it off sleep)",cycle:"2 weeks on / 2 off",cycleDays:14,route:"Oral"},reconstitution:{typicalVialMg:0,defaultDiluentMl:0},synergy:["Taurine and potassium (cramps)","Caloric deficit"],avoid:["Late-day doses (insomnia)","Stacking other stimulants"],contraindications:["Tachycardia / arrhythmia — watch resting HR","Hypokalemia, muscle cramps","Cardiac hypertrophy risk at high dose"]},
   {id:"hgh",name:"HGH (Somatropin)",category:"Hormone",icon:"💉",purpose:"Recombinant human growth hormone: raises IGF-1 directly (no pituitary step), for body composition, recovery and connective tissue.",benefits:["Body composition","Recovery and sleep depth","Skin, tendon and joint support"],protocol:{doseRange:"1–4 IU daily",defaultDoseMcg:2,timing:"Morning (spares overnight glucose)",cycle:"Continuous, labs every 8–12 weeks",cycleDays:90,route:"SubQ"},reconstitution:{typicalVialMg:3.33,defaultDiluentMl:1},synergy:["GH secretagogues (watch total GH load)"],avoid:["IGF-1 LR3 at the same time without labs"],contraindications:["Rising glucose / insulin resistance — watch CGM and A1c","Water retention, carpal tunnel symptoms","Active cancer"]},
   {id:"primobolan",name:"Primobolan (Methenolone Enanthate)",category:"Anabolic",icon:"💉",oil:true,purpose:"DHT-derived injectable: mild, non-aromatizing lean-tissue and hardening agent with a low side-effect profile.",benefits:["Lean tissue retention","No aromatization / water","Gentle on blood pressure"],protocol:{doseRange:"300–600 mg/week (2 shots)",defaultDoseMcg:300000,timing:"2×/week",cycle:"10–16 weeks",cycleDays:84,route:"IM"},reconstitution:{typicalVialMg:1000,defaultDiluentMl:10},synergy:["Testosterone base","Anavar (dry stack)"],avoid:["Expecting fast mass gains"],contraindications:["Hair loss (DHT-derived)","Lipid shifts — monitor","Prostate cancer"]},
   {id:"testosterone-cypionate",name:"Testosterone Cypionate",category:"Hormone",icon:"⚡",oil:true,purpose:"Long-ester testosterone (~5–8 day half-life); TRT and cycle foundation. Small daily / EOD SubQ shots give the steadiest levels.",benefits:["Muscle","Libido","Mood","Energy","Bone"],protocol:{doseRange:"20 mg/day SubQ · 100–200 mg/week TRT",defaultDoseMcg:20000,timing:"Daily AM or split 2×/week",cycle:"Ongoing",cycleDays:365,route:"SubQ or IM"},reconstitution:{typicalVialMg:2000,defaultDiluentMl:10},synergy:["HCG (always)","Anastrozole only if E2 runs high"],avoid:["TRT without HCG","Skipping bloodwork"],contraindications:["Polycythemia (monitor HCT)","Prostate cancer","Untreated sleep apnea"]},
@@ -754,6 +757,55 @@ const MIGRATIONS = [
           ]) };
         ps.unshift(tp);
         ls = ls.concat(flag(buildBackfillLogs(tp, '2026-11-03', dkAdd(todayDk, -1), { idPrefix: 'bf_m2_tren_', time: '07:00', notes: 'Back-dated · Tren Ace 10 mg/day Nov 3–20, 15 mg/day from Nov 21' }, ls)));
+      }
+      return { protocols: ps, logs: ls };
+    }
+  },
+  {
+    // 2026-12-05 (Roman):
+    //  (1) Testosterone switches to Testosterone Propionate (100 mg/mL): 10 mg (0.1 mL) every day from
+    //      2026-12-05, 20 mg (0.2 mL) every day from 2026-12-12. Any other testosterone protocol still
+    //      running is finished on 2026-12-04 (its history stays).
+    //  (2) Masteron (Drostanolone Propionate, 100 mg/mL): 30 mg taken on Thu 2026-12-03 (logged, flagged),
+    //      then 10 mg (0.1 mL) every day from Mon 2026-12-07.
+    //  (3) Trenbolone Acetate (100 mg/mL) restarts at 5 mg (0.05 mL) every day from 2026-12-05. The earlier
+    //      Tren protocol had already finished; if one is still running it is finished on 2026-12-04.
+    //  (4) Clenbuterol 20 mcg every morning from 2026-12-05.
+    // Nothing is logged for today or later: those doses are the user's to log.
+    id: 'm3_roman_prop_mast_tren_clen_2026-12', profile: 'Roman',
+    appliesTo({ protocols, logs }) {
+      // Same guard as m1/m2: only the long-running 2026 account, never a newer install that uses the name.
+      const historic = d => dkValid(dkOf(d)) && dkOf(d) <= '2026-10-02';
+      return protocols.some(p => p.profile === 'Roman' && historic(p.startDate)) ||
+        logs.some(l => l.profile === 'Roman' && historic(l.datetime));
+    },
+    run({ protocols, logs }) {
+      const START = '2026-12-05', END_OLD = '2026-12-04';
+      let ps = protocols.slice(), ls = logs.slice();
+      const now = new Date().toISOString();
+      const daily = { days: ALL_DAYS.slice(), timeOfDay: 'morning' };
+      const finish = p => ({ ...p, endDate: END_OLD, finishedAt: END_OLD + 'T23:59:00.000Z', active: false });
+      const runningOn = p => p.profile === 'Roman' && !/^p_m3_/.test(p.id || '') && activeOn(p, START);
+      const isTest = p => p.route !== 'pen' && !p.isBlend && !/propionate/i.test((p.peptideId || '') + ' ' + (p.peptideName || '')) &&
+        (/^testosterone/.test(p.peptideId || '') || /testosterone/i.test(p.peptideName || ''));
+      const isTren = p => p.peptideId === 'tren-ace' || /trenbolone|\btren\b/i.test(p.peptideName || '');
+      ps = ps.map(p => runningOn(p) && (isTest(p) || isTren(p)) ? finish(p) : p);
+      const add = (proto) => { if (!ps.some(p => p.id === proto.id)) ps.unshift({ profile: 'Roman', route: 'inj', schedule: daily, cycleDays: null, active: true, createdAt: now, needsReview: true, ...proto }); };
+      add({ id: 'p_m3_testprop', peptideId: 'testosterone-propionate', peptideName: 'Testosterone Propionate', doseMcg: 10000, doseUnit: 'mg', doseValue: 10, startDate: START,
+        timeline: timelineSorted([
+          { id: 'tl_m3_testprop_10', from: null, schedule: daily, doseMcg: 10000, doseUnit: 'mg', doseValue: 10 },
+          { id: 'tl_m3_testprop_20', from: '2026-12-12', schedule: daily, doseMcg: 20000, doseUnit: 'mg', doseValue: 20 }
+        ]) });
+      add({ id: 'p_m3_masteron', peptideId: 'masteron', peptideName: 'Masteron (Drostanolone Propionate)', doseMcg: 10000, doseUnit: 'mg', doseValue: 10, startDate: '2026-12-07' });
+      add({ id: 'p_m3_tren', peptideId: 'tren-ace', peptideName: 'Trenbolone Acetate', doseMcg: 5000, doseUnit: 'mg', doseValue: 5, startDate: START });
+      add({ id: 'p_m3_clen', peptideId: 'clenbuterol', peptideName: 'Clenbuterol', doseMcg: 20, doseUnit: null, doseValue: null, route: 'oral', oralPerUnitMcg: null, oralUnitLabel: 'mcg', startDate: START });
+      // Thursday's 30 mg Masteron — unless a Masteron entry for that day is already there.
+      const mastThu = l => l.profile === 'Roman' && dkOf(l.datetime) === '2026-12-03' && !l.skipped &&
+        (l.peptideId === 'masteron' || /masteron|drostanolone/i.test((l.peptide || '') + ' ' + (l.peptideName || '') + ' ' + (l.customName || '')));
+      if (!ls.some(l => l.id === 'bf_m3_masteron_2026-12-03' || mastThu(l))) {
+        ls = ls.concat([{ id: 'bf_m3_masteron_2026-12-03', peptide: 'Masteron (Drostanolone Propionate)', peptideId: 'masteron', vialId: null, protocolId: 'p_m3_masteron', profile: 'Roman',
+          datetime: '2026-12-03T08:00', doseMcg: 30000, doseUnit: 'mg', doseValue: 30, doseMl: 0.3, notes: 'Back-dated · Masteron 30 mg (0.3 mL of 100 mg/mL), Thu Dec 3',
+          backfilled: true, needsReview: true }]);
       }
       return { protocols: ps, logs: ls };
     }

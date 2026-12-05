@@ -175,3 +175,39 @@ describe('migration m2 (Roman: HGH since Jun 1 + Tren Ace 10 -> 15 mg)', () => {
   const recent = { protocols: [{ ...live.protocols[0], startDate: '2026-11-01' }], logs: [], meta: {} };
   eq(m.runMigrations(recent, 'Roman', T2).changed, false, 'a newer install never gets this history');
 });
+
+describe('migration m3 (Roman: Test Prop, Masteron, Tren Ace 5 mg, Clenbuterol)', () => {
+  const T3 = '2026-12-05';
+  const done = ['m1_roman_test_daily_anavar_2026-10', 'm2_roman_hgh_tren_2026-11'];
+  const live = {
+    protocols: [
+      { id: 'p_t', profile: 'Roman', peptideId: 'testosterone', peptideName: 'Testosterone', doseMcg: 50000, doseUnit: 'mg', doseValue: 50, schedule: { days: [1, 3, 5], timeOfDay: 'morning' }, startDate: '2026-05-29', active: true },
+      { id: 'p_m2_tren', profile: 'Roman', peptideId: 'tren-ace', peptideName: 'Trenbolone Acetate', doseMcg: 15000, doseUnit: 'mg', doseValue: 15, schedule: { days: [0, 1, 2, 3, 4, 5, 6], timeOfDay: 'morning' }, startDate: '2026-11-03', endDate: '2026-11-27', active: false },
+      { id: 'p_hcg', profile: 'Roman', peptideId: 'hcg', peptideName: 'HCG', doseMcg: 250, doseUnit: 'IU', doseValue: 250, schedule: { days: [2, 6], timeOfDay: 'morning' }, startDate: '2026-05-29', active: true },
+    ],
+    logs: [{ id: 'l_t', protocolId: 'p_t', peptideId: 'testosterone', peptide: 'Testosterone', profile: 'Roman', datetime: '2026-12-02T07:00', doseMcg: 50000, doseUnit: 'mg', doseValue: 50 }],
+    vials: [], meta: { migrations: done },
+  };
+  const r = m.runMigrations(live, 'Roman', T3);
+  const P = (id) => r.protocols.find((p) => p.id === id);
+  eq(r.meta.migrations.includes('m3_roman_prop_mast_tren_clen_2026-12'), true, 'm3 marker written');
+  eq([P('p_t').endDate, P('p_t').active, m.activeOn(P('p_t'), '2026-12-04'), m.activeOn(P('p_t'), T3)], ['2026-12-04', false, true, false], 'old testosterone finished Dec 4, history kept');
+  eq(P('p_m2_tren').endDate, '2026-11-27', 'finished Tren left alone');
+  eq(P('p_hcg').active, true, 'HCG untouched');
+  const tp = P('p_m3_testprop');
+  eq([m.protoAt(tp, T3).doseValue, m.protoAt(tp, '2026-12-11').doseValue, m.protoAt(tp, '2026-12-12').doseValue, m.dueOn(m.protoAt(tp, T3), T3)], [10, 10, 20, true], 'Test Prop 10 mg daily, 20 mg from Sat Dec 12');
+  const ma = P('p_m3_masteron');
+  eq([ma.doseValue, ma.startDate, m.activeOn(ma, '2026-12-06'), m.activeOn(ma, '2026-12-07'), ma.schedule.days.length], [10, '2026-12-07', false, true, 7], 'Masteron 10 mg daily from Mon Dec 7');
+  const mLog = r.logs.filter((l) => l.peptideId === 'masteron');
+  eq(mLog.map((l) => [l.datetime.slice(0, 10), l.doseValue, l.doseUnit, l.needsReview]), [['2026-12-03', 30, 'mg', true]], 'Thursday 30 mg Masteron logged once');
+  const tr = P('p_m3_tren');
+  eq([tr.doseMcg, tr.doseValue, tr.startDate, m.activeOn(tr, T3), tr.schedule.days.length], [5000, 5, T3, true, 7], 'Tren Ace 5 mg daily from today');
+  const cl = P('p_m3_clen');
+  eq([cl.doseMcg, cl.doseUnit, cl.route, cl.startDate, cl.schedule.days.length], [20, null, 'oral', T3, 7], 'Clenbuterol 20 mcg daily from today');
+  eq(r.logs.some((l) => l.datetime >= T3), false, 'nothing logged for today');
+  const again = m.runMigrations({ ...r, meta: { migrations: done } }, 'Roman', T3);
+  eq([again.protocols.length, again.logs.length], [r.protocols.length, r.logs.length], 're-run adds nothing');
+  const already = { ...live, logs: live.logs.concat([{ id: 'x', profile: 'Roman', peptide: 'Masteron', datetime: '2026-12-03T09:00', doseMcg: 30000 }]) };
+  eq(m.runMigrations(already, 'Roman', T3).logs.filter((l) => /masteron/i.test(l.peptide)).length, 1, 'an existing Thursday Masteron entry is not duplicated');
+  eq(m.runMigrations(live, 'Scott', T3).changed, false, 'Roman only');
+});
