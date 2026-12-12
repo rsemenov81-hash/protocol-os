@@ -1606,6 +1606,8 @@ input[type=range].aurora-range::-moz-range-thumb{width:28px;height:28px;border:n
     { id: "svetinorm", name: "Svetinorm", category: "Healing", icon: "🫁", purpose: "Liver tissue bioregulator (oral); supports hepatic function and detox.", benefits: ["Liver support", "Detox support"], protocol: { doseRange: "2 caps daily (AM/PM)", defaultDoseMcg: 0, timing: "Empty stomach AM/PM", cycle: "30 days", cycleDays: 30, route: "Oral" }, reconstitution: { typicalVialMg: 0, defaultDiluentMl: 0 }, synergy: ["Hepatamin"], avoid: ["No major issues"], contraindications: ["Pregnancy"] },
     { id: "ventfort", name: "Ventfort", category: "Healing", icon: "🩸", purpose: "Vascular tissue bioregulator (oral); supports blood vessel and endothelial health.", benefits: ["Vascular support", "Endothelial function"], protocol: { doseRange: "2 caps daily", defaultDoseMcg: 0, timing: "AM/PM before meals", cycle: "15 days", cycleDays: 15, route: "Oral" }, reconstitution: { typicalVialMg: 0, defaultDiluentMl: 0 }, synergy: ["NAD+", "SS-31"], avoid: ["No major issues"], contraindications: ["Pregnancy"] },
     { id: "vilon", name: "Vilon", category: "Immune", icon: "🛡️", purpose: "Immune tissue bioregulator (short peptide); supports immunity.", benefits: ["Immune support", "Bioregulation"], protocol: { doseRange: "2 mg daily", defaultDoseMcg: 2e3, timing: "Any time", cycle: "10 days", cycleDays: 10, route: "SubQ" }, reconstitution: { typicalVialMg: 2, defaultDiluentMl: 1 }, synergy: ["Thymalin", "TA-1"], avoid: ["No major issues"], contraindications: ["Pregnancy"] },
+    { id: "vesugen", name: "Vesugen", category: "Healing", icon: "🩸", purpose: "Khavinson synthetic tripeptide (Lys-Glu-Asp) bioregulator for blood-vessel walls; the injectable counterpart of Ventfort. Evidence is mostly cell and animal work from one research group.", benefits: ["Vascular wall support", "Endothelial function", "Bioregulator course"], protocol: { doseRange: "~1 mg daily (course)", defaultDoseMcg: 1e3, timing: "Morning", cycle: "10–20 days · 2–3 courses/yr", cycleDays: 20, route: "SubQ" }, reconstitution: { typicalVialMg: 20, defaultDiluentMl: 2 }, synergy: ["Ventfort (oral form)", "Other Khavinson bioregulators in the same course"], avoid: ["Continuous use past the course"], contraindications: ["Pregnancy"] },
+    { id: "cortagen", name: "Cortagen", category: "Cognitive", icon: "🧠", purpose: "Khavinson synthetic tetrapeptide (Ala-Glu-Asp-Pro) bioregulator for the brain cortex; studied for neuroprotection and nerve repair. Evidence is mostly cell and animal work from one research group.", benefits: ["Neuroprotection", "Cognitive support", "Nerve repair (animal data)"], protocol: { doseRange: "~1 mg daily (course)", defaultDoseMcg: 1e3, timing: "Morning", cycle: "10–20 days · 2–3 courses/yr", cycleDays: 20, route: "SubQ" }, reconstitution: { typicalVialMg: 20, defaultDiluentMl: 2 }, synergy: ["Pinealon", "Epitalon"], avoid: ["Continuous use past the course"], contraindications: ["Pregnancy"] },
     { id: "hepatamin", name: "Hepatamin", category: "Healing", icon: "🫁", purpose: "Liver organ-derived bioregulator (oral capsules).", benefits: ["Liver function support", "Detox"], protocol: { doseRange: "Per package directions", defaultDoseMcg: 0, timing: "AM", cycle: "20 days", cycleDays: 20, route: "Oral" }, reconstitution: { typicalVialMg: 0, defaultDiluentMl: 0 }, synergy: ["Svetinorm"], avoid: ["No major issues"], contraindications: ["Pregnancy"] },
     { id: "reini-salman", name: "Reini Salman", category: "Healing", icon: "🧫", purpose: "Kidney bioregulator (alternative oral formulation).", benefits: ["Kidney support"], protocol: { doseRange: "4 pills daily", defaultDoseMcg: 0, timing: "AM/PM before eating", cycle: "10 days", cycleDays: 10, route: "Oral" }, reconstitution: { typicalVialMg: 0, defaultDiluentMl: 0 }, synergy: ["Pielotax"], avoid: ["No major issues"], contraindications: ["Pregnancy"] },
     { id: "5-amino-1mq", name: "5-Amino-1MQ", category: "GLP-1 / Metabolic", icon: "📉", purpose: "NNMT inhibitor (small molecule) that boosts SAM and NAD+ for fat loss and metabolism.", benefits: ["Fat loss", "Metabolic flexibility", "NAD+ boost", "Insulin sensitivity"], protocol: { doseRange: "50 mg rest, 100 mg cardio days", defaultDoseMcg: 5e4, timing: "AM", cycle: "30-42 days", cycleDays: 35, route: "Oral" }, reconstitution: { typicalVialMg: 0, defaultDiluentMl: 0 }, synergy: ["MOTS-c", "Cardio"], avoid: ["No major issues"], contraindications: ["Pregnancy"] },
@@ -2404,6 +2406,36 @@ input[type=range].aurora-range::-moz-range-thumb{width:28px;height:28px;border:n
           }]);
         }
         return { protocols: ps, logs: ls };
+      }
+    },
+    {
+      // 2026-12-12 (Roman): three Khavinson bioregulator courses from today, every morning.
+      //  (1) Vesugen 1 mg/day for 20 days (Dec 12–31). 20 mg vial + 2 mL BAC = 10 mg/mL → 0.1 mL / 10 units.
+      //  (2) Cortagen 1 mg/day for 20 days (Dec 12–31). 20 mg vial + 2 mL BAC = 10 mg/mL → 0.1 mL / 10 units.
+      //  (3) Thymalin 5 mg/day for 10 days (Dec 12–21). 10 mg vial + 2 mL BAC = 5 mg/mL → 1.0 mL / 100 units;
+      //      one vial covers two days, so the course needs five vials.
+      // Each course ends on its own last day (endDate). Nothing is logged: every dose is the user's to log.
+      // A course the user already added in the app for today is left alone, not duplicated.
+      id: "m4_roman_vesugen_cortagen_thymalin_2026-12",
+      profile: "Roman",
+      appliesTo({ protocols, logs }) {
+        const historic = (d) => dkValid(dkOf(d)) && dkOf(d) <= "2026-10-02";
+        return protocols.some((p) => p.profile === "Roman" && historic(p.startDate)) || logs.some((l) => l.profile === "Roman" && historic(l.datetime));
+      },
+      run({ protocols, logs }) {
+        const START = "2026-12-12";
+        let ps = protocols.slice();
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const daily = { days: ALL_DAYS.slice(), timeOfDay: "morning" };
+        const running = (pid, rx) => ps.some((p) => p.profile === "Roman" && (p.peptideId === pid || rx.test(p.peptideName || "")) && activeOn(p, START));
+        const add = (proto, rx) => {
+          if (ps.some((p) => p.id === proto.id) || running(proto.peptideId, rx)) return;
+          ps.unshift({ profile: "Roman", route: "inj", schedule: daily, active: true, createdAt: now, needsReview: true, startDate: START, ...proto });
+        };
+        add({ id: "p_m4_vesugen", peptideId: "vesugen", peptideName: "Vesugen", doseMcg: 1e3, doseUnit: "mg", doseValue: 1, cycleDays: 20, endDate: "2026-12-31" }, /vesugen/i);
+        add({ id: "p_m4_cortagen", peptideId: "cortagen", peptideName: "Cortagen", doseMcg: 1e3, doseUnit: "mg", doseValue: 1, cycleDays: 20, endDate: "2026-12-31" }, /cortagen/i);
+        add({ id: "p_m4_thymalin", peptideId: "thymalin", peptideName: "Thymalin", doseMcg: 5e3, doseUnit: "mg", doseValue: 5, cycleDays: 10, endDate: "2026-12-21" }, /thymalin/i);
+        return { protocols: ps, logs };
       }
     }
   ];

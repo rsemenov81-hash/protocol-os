@@ -211,3 +211,35 @@ describe('migration m3 (Roman: Test Prop, Masteron, Tren Ace 5 mg, Clenbuterol)'
   eq(m.runMigrations(already, 'Roman', T3).logs.filter((l) => /masteron/i.test(l.peptide)).length, 1, 'an existing Thursday Masteron entry is not duplicated');
   eq(m.runMigrations(live, 'Scott', T3).changed, false, 'Roman only');
 });
+
+describe('migration m4 (Roman: Vesugen, Cortagen, Thymalin courses from Dec 12)', () => {
+  const T4 = '2026-12-12';
+  const done = ['m1_roman_test_daily_anavar_2026-10', 'm2_roman_hgh_tren_2026-11', 'm3_roman_prop_mast_tren_clen_2026-12'];
+  const live = {
+    protocols: [
+      { id: 'p_hcg', profile: 'Roman', peptideId: 'hcg', peptideName: 'HCG', doseMcg: 250, doseUnit: 'IU', doseValue: 250, schedule: { days: [2, 6], timeOfDay: 'morning' }, startDate: '2026-05-29', active: true },
+      { id: 'p_pin', profile: 'Roman', peptideId: 'pinealon', peptideName: 'Pinealon', doseMcg: 1000, schedule: { days: [0, 1, 2, 3, 4, 5, 6], timeOfDay: 'morning' }, startDate: '2026-09-28', active: true },
+    ],
+    logs: [{ id: 'l_h', protocolId: 'p_hcg', peptideId: 'hcg', peptide: 'HCG', profile: 'Roman', datetime: '2026-12-08T07:00', doseMcg: 250, doseUnit: 'IU', doseValue: 250 }],
+    vials: [], meta: { migrations: done },
+  };
+  const r = m.runMigrations(live, 'Roman', T4);
+  const P = (id) => r.protocols.find((p) => p.id === id);
+  eq(r.meta.migrations.includes('m4_roman_vesugen_cortagen_thymalin_2026-12'), true, 'm4 marker written');
+  const ve = P('p_m4_vesugen'), co = P('p_m4_cortagen'), th = P('p_m4_thymalin');
+  eq([ve.doseMcg, ve.doseUnit, ve.doseValue, ve.route, ve.schedule.days.length, ve.schedule.timeOfDay, ve.needsReview], [1000, 'mg', 1, 'inj', 7, 'morning', true], 'Vesugen 1 mg every morning, flagged');
+  eq([co.doseMcg, co.doseUnit, co.doseValue, co.route, co.schedule.days.length, co.needsReview], [1000, 'mg', 1, 'inj', 7, true], 'Cortagen 1 mg every morning, flagged');
+  eq([th.doseMcg, th.doseUnit, th.doseValue, th.route, th.schedule.days.length, th.needsReview], [5000, 'mg', 5, 'inj', 7, true], 'Thymalin 5 mg every morning, flagged');
+  const window = (p, a, b) => [m.activeOn(p, m.dkAdd(a, -1)), m.dueOn(m.protoAt(p, a), a) && m.activeOn(p, a), m.activeOn(p, b), m.activeOn(p, m.dkAdd(b, 1))];
+  eq(window(ve, T4, '2026-12-31'), [false, true, true, false], 'Vesugen runs Dec 12–31 (20 days)');
+  eq(window(co, T4, '2026-12-31'), [false, true, true, false], 'Cortagen runs Dec 12–31 (20 days)');
+  eq(window(th, T4, '2026-12-21'), [false, true, true, false], 'Thymalin runs Dec 12–21 (10 days)');
+  eq([m.dkDiff(ve.endDate, ve.startDate) + 1, m.dkDiff(th.endDate, th.startDate) + 1, ve.cycleDays, th.cycleDays], [20, 10, 20, 10], 'course lengths match cycleDays');
+  eq([P('p_hcg').active, P('p_pin').active, r.logs.length], [true, true, 1], 'existing protocols and logs untouched');
+  eq(r.logs.some((l) => /vesugen|cortagen|thymalin/i.test(l.peptide || '')), false, 'nothing logged');
+  const again = m.runMigrations({ ...r, meta: { migrations: done } }, 'Roman', T4);
+  eq(again.protocols.length, r.protocols.length, 're-run adds nothing');
+  const manual = { ...live, protocols: live.protocols.concat([{ id: 'p_x', profile: 'Roman', peptideId: 'thymalin', peptideName: 'Thymalin', doseMcg: 5000, schedule: { days: [0, 1, 2, 3, 4, 5, 6], timeOfDay: 'morning' }, startDate: T4, active: true }]) };
+  eq(m.runMigrations(manual, 'Roman', T4).protocols.filter((p) => p.peptideId === 'thymalin').length, 1, 'a Thymalin course already added in the app is not duplicated');
+  eq(m.runMigrations(live, 'Scott', T4).changed, false, 'Roman only');
+});
