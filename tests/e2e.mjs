@@ -35,7 +35,8 @@ const tomorrow = addDays(today, 1);
 const yesterday = addDays(today, -1);
 // m3 (Dec 5: testosterone → propionate, Masteron, Tren, Clen) is pinned to real dates and would finish
 // this fixture's testosterone, which the walkthrough below drives; it is covered in engine.test.mjs.
-const FIXTURE = { ...romanFixture(today), meta: { migrations: ['m3_roman_prop_mast_tren_clen_2026-12'] } };
+// m4 (Dec 12 bioregulator courses) would add three compounds to the walkthrough; also covered there.
+const FIXTURE = { ...romanFixture(today), meta: { migrations: ['m3_roman_prop_mast_tren_clen_2026-12', 'm4_roman_vesugen_cortagen_thymalin_2026-12'] } };
 
 const results = [];
 function check(name, ok, detail) {
