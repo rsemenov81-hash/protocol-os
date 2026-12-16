@@ -4,7 +4,8 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
-import worker, { runReminders } from '../rob/worker.js';
+import worker, { runReminders, StateStore } from '../rob/worker.js';
+import { fakeStateStore } from './helpers/fake-state-store.mjs';
 
 const { subtle } = webcrypto;
 const BASE = 'https://rob-protocol.example.workers.dev';
@@ -24,7 +25,7 @@ function fakeKV() {
 let env, sent, pushStatus;
 const realFetch = globalThis.fetch;
 beforeEach(() => {
-  env = { ROB_KV: fakeKV(), ADMIN_CODE: 'roman-code', MEMBER_CODE: 'rob-code' };
+  env = { ROB_KV: fakeKV(), STATE: fakeStateStore(StateStore, () => env), ADMIN_CODE: 'roman-code', MEMBER_CODE: 'rob-code' };
   sent = []; pushStatus = 201;
   globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init }); return new Response(null, { status: pushStatus }); };
 });
