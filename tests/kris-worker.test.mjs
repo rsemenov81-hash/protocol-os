@@ -1,7 +1,8 @@
 // Tests for kris/worker.js (the kris-protocol Cloudflare Worker). Plain Node 22: `node --test tests/kris-worker.test.mjs`.
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { protocolOn } from '../kris/worker.js';
+import worker, { protocolOn, StateStore } from '../kris/worker.js';
+import { fakeStateStore } from './helpers/fake-state-store.mjs';
 
 const BASE = 'https://kris-protocol.example.workers.dev';
 const APP_ORIGIN = 'https://rsemenov81-hash.github.io';
@@ -15,7 +16,7 @@ function fakeKV() {
   };
 }
 let env;
-beforeEach(() => { env = { KRIS_KV: fakeKV(), ADMIN_CODE: 'roman-code', MEMBER_CODE: 'kris-code' }; });
+beforeEach(() => { env = { KRIS_KV: fakeKV(), ADMIN_CODE: 'roman-code', MEMBER_CODE: 'kris-code' };env.STATE=fakeStateStore(StateStore,()=>env); });
 
 async function call(path, { method = 'GET', token, body, origin } = {}) {
   const h = new Headers();

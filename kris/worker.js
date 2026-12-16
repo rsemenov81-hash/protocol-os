@@ -12,10 +12,15 @@
 //   MEMBER_CODE — Kris: logs his own doses only.
 // The dose gate is enforced here too, not only in the app: a log at 5× or more of the set dose is refused.
 //
+// Durable Object binding STATE (class StateStore) holds the whole record: every read and write of it goes
+// through that one object, so a save is visible at once and two writes can never overwrite each other
+// (KV is eventually consistent: for up to ~60 s after a write another location can still read the
+// previous record — 2026-12-15). KV keeps a copy of the record under the same key, rewritten after
+// every change and read once, on the object's first use, so an older worker version can be rolled back to.
 // KV binding: KRIS_KV. One key, "state", holds the whole record. When it is empty the worker starts
 // from SEED below (Kris's protocol as of 2026-10-04), so the app opens with the protocol already built.
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const STATE_KEY = 'state';
 const ALLOWED_ORIGINS = ['https://rsemenov81-hash.github.io'];
 const MAX_LOGS = 5000;
@@ -118,10 +123,7 @@ function roleOf(req, env) {
 }
 
 // ---------- state ----------
-async function load(env) {
-  const raw = await env.KRIS_KV.get(STATE_KEY);
-  if (!raw) return structuredClone(SEED);
-  const s = JSON.parse(raw);
+function normalize(s) {
   return {
     _rev: Number(s._rev) || 0,
     compounds: Array.isArray(s.compounds) ? s.compounds : [],
@@ -130,7 +132,48 @@ async function load(env) {
     scans: Array.isArray(s.scans) ? s.scans : [],
   };
 }
-const save = (env, s) => env.KRIS_KV.put(STATE_KEY, JSON.stringify(s));
+
+// The one object that owns the record. Requests reach it one at a time (blockConcurrencyWhile), so each
+// change reads the latest record and nothing else runs between its read and its write.
+export class StateStore {
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; this.s = null; }
+  async record() {
+    if (!this.s) {
+      let s = await this.ctx.storage.get(STATE_KEY);
+      if (s === undefined) { // first use: adopt the record kept in KV until now
+        const raw = await this.env.KRIS_KV.get(STATE_KEY);
+        s = raw ? JSON.parse(raw) : structuredClone(SEED);
+        await this.ctx.storage.put(STATE_KEY, s);
+      }
+      this.s = normalize(s);
+    }
+    return this.s;
+  }
+  async fetch(req) {
+    const { op, body, role } = await req.json();
+    const out = await this.ctx.blockConcurrencyWhile(async () => {
+      if (op === 'read') return { status: 200, body: await this.record() };
+      const run = OPS[op];
+      if (!run) return { status: 400, body: { error: 'Unknown operation' } };
+      const before = await this.record();
+      const s = structuredClone(before); // a failed change leaves the record untouched
+      const r = run(s, body, role);
+      if (r.save) {
+        await this.ctx.storage.put(STATE_KEY, s);
+        this.s = s;
+        try { await this.env.KRIS_KV.put(STATE_KEY, JSON.stringify(s)); } catch {} // the rollback copy; best effort
+      }
+      return { status: r.status, body: r.body };
+    });
+    return new Response(JSON.stringify(out), { headers: { 'Content-Type': 'application/json' } });
+  }
+}
+async function storeCall(env, op, body, role) {
+  const stub = env.STATE.get(env.STATE.idFromName('record'));
+  const r = await stub.fetch('https://state.internal/' + op, { method: 'POST', body: JSON.stringify({ op, body, role }) });
+  return r.json();
+}
+const load = async (env) => (await storeCall(env, 'read')).body;
 
 async function readBody(req) {
   try { const b = await req.json(); return b && typeof b === 'object' && !Array.isArray(b) ? b : null; }
@@ -138,56 +181,50 @@ async function readBody(req) {
 }
 
 // ---------- routes ----------
-async function handleAdmin(req, env, role) {
-  if (role !== 'admin') return fail(req, 403, 'Only Roman can change the protocol');
-  const body = await readBody(req);
-  if (!body) return fail(req, 400, 'Send a JSON body');
-  const s = await load(env);
-  if (Number(body.baseRev) !== s._rev) return fail(req, 409, 'Someone saved first — reload and try again');
+// The changes themselves run inside StateStore on a copy of the record: { status, body, save }.
+const no = (status, error) => ({ status, body: { error } });
+const yes = (body) => ({ status: 200, body, save: true });
+function adminOp(s, body) {
+  if (Number(body.baseRev) !== s._rev) return no(409, 'Someone saved first — reload and try again');
   let touched = false;
   for (const k of ['compounds', 'labs', 'scans']) {
     if (body[k] === undefined) continue;
-    if (!Array.isArray(body[k]) || body[k].some(x => !x || typeof x !== 'object' || !x.id)) return fail(req, 400, `${k} must be a list of items with an id`);
+    if (!Array.isArray(body[k]) || body[k].some(x => !x || typeof x !== 'object' || !x.id)) return no(400, `${k} must be a list of items with an id`);
     s[k] = body[k];
     touched = true;
   }
-  if (!touched) return fail(req, 400, 'Nothing to change');
+  if (!touched) return no(400, 'Nothing to change');
   s._rev += 1;
-  await save(env, s);
-  return json(req, 200, { ok: true, _rev: s._rev });
+    return yes({ ok: true, _rev: s._rev });
 }
 
-async function handleLog(req, env, role) {
-  const body = await readBody(req);
-  if (!body) return fail(req, 400, 'Send a JSON body');
-  const s = await load(env);
+function logOp(s, body, role) {
 
   if (body.deleteId !== undefined) {
     const id = String(body.deleteId);
     const existing = s.logs.find(l => l.id === id);
-    if (!existing) return json(req, 200, { ok: true, removed: false });
-    if (role !== 'admin' && existing.by && existing.by !== role) return fail(req, 403, 'Logged by Roman — ask him to change it');
+    if (!existing) return { status: 200, body: { ok: true, removed: false } };
+    if (role !== 'admin' && existing.by && existing.by !== role) return no(403, 'Logged by Roman — ask him to change it');
     s.logs = s.logs.filter(l => l.id !== id);
-    await save(env, s);
-    return json(req, 200, { ok: true, removed: true });
+        return yes({ ok: true, removed: true });
   }
 
   const log = body.log;
-  if (!log || typeof log !== 'object') return fail(req, 400, 'Send { log } or { deleteId }');
+  if (!log || typeof log !== 'object') return no(400, 'Send { log } or { deleteId }');
   const current = s.compounds.find(x => x.id === log.compoundId);
-  if (!current) return fail(req, 400, 'Unknown compound');
+  if (!current) return no(400, 'Unknown compound');
   const dose = Number(log.doseMcg);
-  if (!Number.isFinite(dose) || dose <= 0) return fail(req, 400, 'Dose must be above zero');
-  if (typeof log.datetime !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(log.datetime)) return fail(req, 400, 'Bad date/time');
+  if (!Number.isFinite(dose) || dose <= 0) return no(400, 'Dose must be above zero');
+  if (typeof log.datetime !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(log.datetime)) return no(400, 'Bad date/time');
   const c = protocolOn(current, log.datetime);
   const day = log.datetime.slice(0, 10);
-  if ((c.startDate && day < c.startDate) || (c.endDate && day > c.endDate)) return fail(req, 400, 'This compound is not scheduled for that date');
+  if ((c.startDate && day < c.startDate) || (c.endDate && day > c.endDate)) return no(400, 'This compound is not scheduled for that date');
   const rec = Number(c.doseMcg) || 0;
-  if (rec > 0 && dose / rec >= 5) return fail(req, 422, `Blocked by the dose gate: ${(dose / rec).toFixed(1)}× the set dose`);
+  if (rec > 0 && dose / rec >= 5) return no(422, `Blocked by the dose gate: ${(dose / rec).toFixed(1)}× the set dose`);
 
   const id = typeof log.id === 'string' && log.id ? log.id.slice(0, 64) : Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const existing = s.logs.find(l => l.id === id);
-  if (existing && role !== 'admin' && existing.by && existing.by !== role) return fail(req, 403, 'Logged by Roman — ask him to change it');
+  if (existing && role !== 'admin' && existing.by && existing.by !== role) return no(403, 'Logged by Roman — ask him to change it');
   const units = Number(log.units);
   const entry = {
     // doseMcg is the legacy field name; IU compounds carry IU here, including
@@ -197,8 +234,22 @@ async function handleLog(req, env, role) {
     by: existing && role === 'admin' && existing.by ? existing.by : role,
   };
   s.logs = [entry, ...s.logs.filter(l => l.id !== id)].slice(0, MAX_LOGS);
-  await save(env, s);
-  return json(req, 200, { ok: true, log: entry });
+    return yes({ ok: true, log: entry });
+}
+const OPS = { admin: (s, body, role) => role === 'admin' ? adminOp(s, body) : no(403, 'Only Roman can change the protocol'), log: logOp };
+
+async function handleAdmin(req, env, role) {
+  if (role !== 'admin') return fail(req, 403, 'Only Roman can change the protocol');
+  const body = await readBody(req);
+  if (!body) return fail(req, 400, 'Send a JSON body');
+  const r = await storeCall(env, 'admin', body, role);
+  return json(req, r.status, r.body);
+}
+async function handleLog(req, env, role) {
+  const body = await readBody(req);
+  if (!body) return fail(req, 400, 'Send a JSON body');
+  const r = await storeCall(env, 'log', body, role);
+  return json(req, r.status, r.body);
 }
 
 export default {
@@ -207,6 +258,7 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(req) });
     if (url.pathname === '/health' || url.pathname === '/') return json(req, 200, { ok: true, version: VERSION });
     if (!env.KRIS_KV) return fail(req, 500, 'KV binding KRIS_KV is missing');
+    if (!env.STATE) return fail(req, 500, 'Durable Object binding STATE is missing');
     if (!env.ADMIN_CODE || !env.MEMBER_CODE) return fail(req, 500, 'Access codes are not set');
 
     const role = roleOf(req, env);

@@ -3,7 +3,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import worker, {dueFor} from '../trey/worker.js';
+import worker, {dueFor, StateStore } from '../trey/worker.js';
+import { fakeStateStore } from './helpers/fake-state-store.mjs';
 import {exportCSV} from '../trey/insights.js';
 
 const html=fs.readFileSync(new URL('../trey/index.html',import.meta.url),'utf8');
@@ -24,7 +25,7 @@ test('ten-night course includes both endpoints and stops in UI and reminders',()
 function fixture(){
   const initial={_rev:7,compounds:[course],logs:[{id:'history',compoundId:course.id,datetime:'2030-03-02T22:00',doseMcg:100,by:'member'}],labs:[{id:'lab'}],scans:[{id:'scan'}],custom:{retained:true}};
   const store=new Map([['trey:state',JSON.stringify(initial)]]);
-  const env={ADMIN_TOKEN:'admin-fixture',MEMBER_TOKEN:'member-fixture',TREY_KV:{get:async k=>store.get(k)||null,put:async(k,v)=>store.set(k,v)}};
+  const env={ADMIN_TOKEN:'admin-fixture',MEMBER_TOKEN:'member-fixture',TREY_KV:{get:async k=>store.get(k)||null,put:async(k,v)=>store.set(k,v)}};env.STATE=fakeStateStore(StateStore,()=>env);
   const call=async(path,body,admin=false)=>{const r=await worker.fetch(new Request('https://example.test'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+(admin?env.ADMIN_TOKEN:env.MEMBER_TOKEN),'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}),env);return {status:r.status,body:await r.json()};};
   return {initial,store,call};
 }

@@ -4,7 +4,8 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
-import worker, { runReminders } from '../trey/worker.js';
+import worker, { runReminders, StateStore } from '../trey/worker.js';
+import { fakeStateStore } from './helpers/fake-state-store.mjs';
 
 const { subtle } = webcrypto;
 const BASE = 'https://trey-protocol.example.workers.dev';
@@ -24,7 +25,7 @@ function fakeKV() {
 let env, sent, pushStatus;
 const realFetch = globalThis.fetch;
 beforeEach(() => {
-  env = { TREY_KV: fakeKV(), ADMIN_TOKEN: 'roman-code', MEMBER_TOKEN: 'trey-code' };
+  env = { TREY_KV: fakeKV(), ADMIN_TOKEN: 'roman-code', MEMBER_TOKEN: 'trey-code' };env.STATE=fakeStateStore(StateStore,()=>env);
   sent = []; pushStatus = 201;
   globalThis.fetch = async (url, init) => { sent.push({ url: String(url), init }); return new Response(null, { status: pushStatus }); };
 });

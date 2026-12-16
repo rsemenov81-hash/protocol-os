@@ -44,3 +44,27 @@ responsive navigation, logs, filters, comparisons, exports and error recovery.
 
 Rollback: revert the frontend commit and restore the previous Worker version.
 The new fields are additive; preserve live dose logs when restoring records.
+
+## Durable Object for the record (December 15, 2026)
+
+The worker's record (`state`) now lives in one Durable Object, `StateStore`, bound as `STATE`.
+KV is eventually consistent: for up to about 60 seconds after a save it could still serve the
+previous record, so the app showed the old schedule right after "Saved", a retry hit
+"Someone saved first", and a dose logged in that window could write the old record back.
+Every read and change of the record now goes through the one object, one request at a time.
+
+The deploy config needs, beside the KV binding:
+
+```toml
+[[durable_objects.bindings]]
+name = "STATE"
+class_name = "StateStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["StateStore"]
+```
+
+On its first request the object copies the record from KV; after every change it writes a copy
+back to KV `trey:state`, so rolling back to an older worker version still finds current data.
+Everything else (`document:*`, `vapid`, `subs`, reminder markers) stays in KV. The one-step undo copy `trey:state:prev` is still written on every change. When the config names no `[triggers]`, wrangler leaves an existing reminder cron untouched.
