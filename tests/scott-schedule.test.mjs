@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import worker, { protocolOn, dueFor } from '../scott/worker.js';
+import worker, { protocolOn, dueFor, StateStore } from '../scott/worker.js';
+import { fakeStateStore } from './helpers/fake-state-store.mjs';
 import { activityRows } from '../scott/insights.js';
 
 const html = readFileSync(new URL('../scott/index.html', import.meta.url), 'utf8');
@@ -59,6 +60,7 @@ test('history/export labels follow the recorded day while recorded dose and syri
 test('worker checks historical doses against historical recommendation and rejects dates outside a compound lifetime', async () => {
   let state={_rev:1,compounds:[current,fresh,retired],logs:[],labs:[],scans:[]};
   const env={ADMIN_CODE:'test-admin',MEMBER_CODE:'test-member',SCOTT_KV:{get:async()=>JSON.stringify(state),put:async(_key,value)=>{state=JSON.parse(value);}}};
+  env.STATE=fakeStateStore(StateStore,()=>env);
   const log=async(compoundId,datetime,doseMcg)=>worker.fetch(new Request('https://fixture.test/log',{method:'POST',headers:{Authorization:'Bearer test-admin','Content-Type':'application/json'},body:JSON.stringify({log:{compoundId,datetime,doseMcg}})}),env);
   assert.equal((await log('fixture','2026-11-20T09:00',6000)).status,200,'1.5 times historical dose should not use new 1mg threshold');
   assert.equal((await log('fixture','2026-11-23T09:00',6000)).status,422,'existing 5x gate remains enforced for current dose');
