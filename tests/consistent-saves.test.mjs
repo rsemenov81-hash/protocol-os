@@ -1,4 +1,4 @@
-// The Scott / Rob / Sean workers keep the record in one Durable Object (StateStore), not read from KV.
+// The Scott / Rob / Sean / Trey / Jamal / Kris workers keep the record in one Durable Object (StateStore), not read from KV.
 // Regression for 2026-12-15: KV served the previous record for ~60 s after a save, so the app showed the
 // old schedule after "Saved", a retry hit 409, and a dose logged in that window wrote the old record back.
 import { test, describe } from 'node:test';
@@ -13,14 +13,23 @@ const WEEKLY = { id: 'c_weekly', name: 'Weekly fixture', doseMcg: 1000, mcgPerUn
 const DAILY = { id: 'c_daily', name: 'Daily fixture', doseMcg: 300, mcgPerUnit: 30, timing: 'Evening', schedule: { days: [0, 1, 2, 3, 4, 5, 6] } };
 const OLD = { _rev: 5, compounds: [WEEKLY, DAILY], logs: [{ id: 'l1', compoundId: 'c_daily', datetime: '2026-01-04T20:00', doseMcg: 300, units: 10, by: 'member' }], labs: [], scans: [] };
 
-for (const [client, KV] of [['scott', 'SCOTT_KV'], ['rob', 'ROB_KV'], ['sean', 'SEAN_KV']]) {
+// [client, KV binding, record key, access-code secret names, does every saved change bump _rev?]
+const CLIENTS = [
+  ['scott', 'SCOTT_KV', 'state', ['ADMIN_CODE', 'MEMBER_CODE'], false],
+  ['rob', 'ROB_KV', 'state', ['ADMIN_CODE', 'MEMBER_CODE'], false],
+  ['sean', 'SEAN_KV', 'state', ['ADMIN_CODE', 'MEMBER_CODE'], false],
+  ['kris', 'KRIS_KV', 'state', ['ADMIN_CODE', 'MEMBER_CODE'], false],
+  ['trey', 'TREY_KV', 'trey:state', ['ADMIN_TOKEN', 'MEMBER_TOKEN'], true],
+  ['jamal', 'JAMAL_KV', 'jamal:state', ['ADMIN_TOKEN', 'MEMBER_TOKEN'], true],
+];
+for (const [client, KV, KEY, [ADMIN, MEMBER], logsBumpRev] of CLIENTS) {
   describe(`${client}: one consistent record`, async () => {
     const mod = await import(`../${client}/worker.js`);
     const worker = mod.default;
     const setup = () => {
-      const env = { [KV]: fakeKV(), ADMIN_CODE: 'roman-code', MEMBER_CODE: 'member-code' };
+      const env = { [KV]: fakeKV(), [ADMIN]: 'roman-code', [MEMBER]: 'member-code' };
       env.STATE = fakeStateStore(mod.StateStore, () => env);
-      env[KV].store.set('state', JSON.stringify(OLD));
+      env[KV].store.set(KEY, JSON.stringify(OLD));
       const call = async (path, token, body) => {
         const h = { Authorization: 'Bearer ' + token };
         const init = body === undefined ? { headers: h } : { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
@@ -46,10 +55,10 @@ for (const [client, KV] of [['scott', 'SCOTT_KV'], ['rob', 'ROB_KV'], ['sean', '
       const { env, call, state } = setup();
       const s = await state();
       assert.equal((await call('/admin', 'roman-code', { baseRev: 5, compounds: moved(s) })).status, 200);
-      env[KV].store.set('state', JSON.stringify(OLD)); // the stale copy an edge location could still serve
+      env[KV].store.set(KEY, JSON.stringify(OLD)); // the stale copy an edge location could still serve
       assert.equal((await call('/log', 'member-code', dose)).status, 200);
       const after = await state();
-      assert.equal(after._rev, 6);
+      assert.equal(after._rev, logsBumpRev ? 7 : 6);
       assert.deepEqual(after.compounds.find(c => c.id === 'c_weekly').schedule.days, [4], 'the edit survives');
       assert.deepEqual(after.logs.map(l => l.id).sort(), ['l1', 'l2'], 'both logs kept');
     });
@@ -72,7 +81,7 @@ for (const [client, KV] of [['scott', 'SCOTT_KV'], ['rob', 'ROB_KV'], ['sean', '
       assert.equal(same._rev, 5);
       assert.deepEqual(same.compounds.find(c => c.id === 'c_weekly').schedule.days, [2], 'no half-applied edit');
       assert.equal((await call('/log', 'member-code', dose)).status, 200);
-      const copy = JSON.parse(env[KV].store.get('state'));
+      const copy = JSON.parse(env[KV].store.get(KEY));
       assert.equal(copy.logs.length, 2);
     });
 
