@@ -209,11 +209,25 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 <link rel="stylesheet" href="refinement.css?v=4b1e4d2cff86">
 <link rel="stylesheet" href="autumn.css?v=a2152dbdff6e">
 <link rel="stylesheet" href="cinematic.css?v=0af0003ca600">
+<link rel="stylesheet" href="daily.css?v=7c3e80c8e0ff">
 </head>
 <body>
 <header id="shellbar" class="app-shell"><button class="brand" data-act="tab" data-tab="protocol" aria-label="Scott’s home"><img src="assets/vitae-logo.png" alt="Vitae Lab"><span>Scott’s protocol<span class="brand-sub">Personal health, considered.</span></span></button><div class="shell-actions"><span id="sync-status"></span><button id="motion-toggle" class="motion-toggle" aria-label="Pause background" aria-pressed="false">Pause background</button><button class="iconbtn" id="shell-settings" data-act="reminders" aria-label="Reminders" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></button></div></header>
-<div class="cinema-stage" aria-hidden="true"><div class="ambient cinema-frame"><video id="ambient-video" data-motion-src="./assets/autumn-dc-blue-hour.mp4" data-motion-fallback-src="./assets/autumn-dc-blue-hour.webm" muted loop playsinline preload="none" poster="assets/autumn-dc-blue-hour-poster.jpg" tabindex="-1"></video></div></div>
-<script type="module" src="motion.js?v=20261102cinema"></script>
+<div class="cinema-stage" aria-hidden="true"><div class="ambient cinema-frame"><video id="ambient-video" data-motion-src="./assets/autumn-dc-blue-hour.mp4" data-motion-fallback-src="./assets/autumn-dc-blue-hour.webm" muted loop playsinline preload="none" poster="assets/autumn-dc-blue-hour-poster.jpg" tabindex="-1"></video><canvas id="street-canvas" class="street"></canvas><svg id="house" class="house" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice"></svg></div></div>
+<div class="moment" id="moment" hidden aria-hidden="true"><div><p class="moment-sub"></p><p class="moment-title"></p></div></div>
+<script data-curtain>/* before first paint: the season, and the day's first opening (skipped from a reminder, which goes straight to the doses) */
+(() => {
+  const root = document.documentElement, m = new Date().getMonth(), get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  if (m === 11 || m < 2) root.classList.add('winter');
+  const day = new Date().toDateString(), still = matchMedia('(prefers-reduced-motion: reduce)').matches || navigator.connection?.saveData || get('scott_motion_paused') === '1';
+  if (get('scott_token') && !still && !/[?&](tab|film)=/.test(location.search) && !location.hash && get('scott_film_open') !== day && window.WebGL2RenderingContext) {
+    root.classList.add('curtain'); try { localStorage.setItem('scott_film_open', day); } catch {}
+    window.raiseCurtain = () => { root.classList.remove('curtain'); window.raiseCurtain = null; };
+    setTimeout(() => { if (!window.street?.filming) window.raiseCurtain?.(); }, 2600);
+  }
+})();
+</script>
+<script type="module" src="motion.js?v=8ff17a008159"></script>
 <a class="skip-link" href="#main">Skip to content</a>
 <div id="app"></div>
 <div id="navigation" hidden></div>
@@ -236,7 +250,7 @@ const S = {
   open: new Set(), // what is expanded on the Supps tab: 'stack:am', 'item:<id>' (survives re-renders)
   tab: (t => VALID_TABS.includes(t) ? t : 'protocol')(new URLSearchParams(location.search).get('tab')), // a reminder tap opens ?tab=…
   viewDate: new Date(),
-  labDate: '', labQuery: '', labFilter: 'all', scanId: '', compareId: '', historyQuery: '', historyFrom: '', historyTo: '',
+  labDate: '', labQuery: '', labFilter: 'all', scanId: '', compareId: '', metric: 'weightLb', historyQuery: '', historyFrom: '', historyTo: '',
   pinnedDate: false, // true once the user navigates the week strip; cleared when they return to today
   sync: 'idle', // idle | syncing | ok | error
   loaded: false,
@@ -432,6 +446,57 @@ const clock = (dt) => new Date(dt).toLocaleTimeString([], {hour:'numeric',minute
 const countTxt = (list, k) => { const d = list.filter(c => logFor(c, k)).length, n = list.length; return d === n ? 'ALL ' + n + ' LOGGED' : d + ' OF ' + n + ' LOGGED'; };
 const logFor = (c, dateK) => S.data.logs.find(l => l.compoundId === c.id && (l.datetime||'').slice(0,10) === dateK);
 const lastLog = (c) => S.data.logs.filter(l => l.compoundId === c.id).sort((a,b) => (b.datetime||'').localeCompare(a.datetime||''))[0];
+const injections = () => S.data.compounds.filter(c => kindOf(c) === 'inject');
+const planUnits = (c, amt) => { const per = concOf(c); return per > 0 ? Math.round((amt / per) * 10) / 10 : null; };
+const personOf = (by) => by === 'admin' ? 'Roman' : by === 'member' ? 'Scott' : by || '';
+
+// Which items were logged on which day, and each item's first log. Rebuilt only when the logs change.
+let logIndex = { logs: null };
+function indexedLogs() {
+  if (logIndex.logs !== S.data.logs) {
+    const days = new Set(), first = new Map();
+    for (const l of S.data.logs) {
+      const k = (l.datetime || '').slice(0, 10);
+      if (!k) continue;
+      days.add(l.compoundId + '|' + k);
+      if (!first.has(l.compoundId) || k < first.get(l.compoundId)) first.set(l.compoundId, k);
+    }
+    logIndex = { logs: S.data.logs, days, first };
+  }
+  return logIndex;
+}
+// Due and logged counts for one day. A past day only counts items already in use by then (a start date or
+// an earlier log): without that evidence, the days before an item was added would read as missed doses.
+function dayStats(date, items) {
+  const k = dkey(date), past = k < todayKey(), { days, first } = indexedLogs();
+  const since = (c) => [c.startDate, first.get(c.id)].filter(Boolean).sort()[0] || '';
+  const due = items.filter(c => dueOn(c, date) && (!past || (since(c) && since(c) <= k)));
+  const open = due.filter(c => !days.has(c.id + '|' + k));
+  return { due: due.length, done: due.length - open.length, open };
+}
+// Fully logged days in a row, back from today. Days with nothing scheduled neither count nor break it.
+function streakDays(items) {
+  const start = [...indexedLogs().first.values()].sort()[0];
+  let n = 0;
+  for (const d = new Date(); start && dkey(d) >= start; d.setDate(d.getDate() - 1)) {
+    const s = dayStats(d, items);
+    if (!s.due) continue;
+    if (s.done === s.due) n++; else if (dkey(d) !== todayKey()) break;
+  }
+  return n;
+}
+// Why a dose needs the full sheet instead of one tap: a first dose, or a dose or draw that moved more than 10%
+// from the last one logged (a new vial strength changes the draw even when the dose stays the same).
+function doseCheck(c) {
+  const dose = Number(c.doseMcg), last = lastLog(c), moved = (a, b) => Math.abs(a - b) / b > 0.1;
+  if (!(dose > 0)) return 'No dose is set';
+  if (!last || !(Number(last.doseMcg) > 0)) return 'First time logging this';
+  if (moved(dose, last.doseMcg)) return `Dose changed · last time ${fmtAmt(last.doseMcg, c.unit)}`;
+  const units = planUnits(c, dose);
+  if (units != null && !(Number(last.units) > 0)) return 'Check the draw · none recorded last time';
+  if (units != null && moved(units, last.units)) return `Draw changed · last time ${last.units} units`;
+  return '';
+}
 
 /* ════════ icons ════════ */
 const I = {
@@ -455,40 +520,32 @@ const I = {
 /* ── trend chart: labeled y-gridlines + x dates (InBody-style) ── */
 function trendSVG(pts, decimals) {
   if (!pts || pts.length < 2) return '';
-  const dp = decimals == null ? 1 : decimals;
   const vals = pts.map(p => p.v);
   let lo = Math.min(...vals), hi = Math.max(...vals);
   const pad = Math.max((hi - lo) * 0.15, hi === lo ? 1 : 0.001);
   lo -= pad; hi += pad;
-  const W = 358, H = 132, L = 10, R = 318, T = 10, B = 100;
-  const X = (i) => L + (pts.length === 1 ? 0 : (i / (pts.length - 1)) * (R - L));
+  const W = 358, H = 150, L = 12, R = 304, T = 22, B = 118;
+  // Points sit where their dates fall, so a long gap between readings looks like one.
+  const at = (d) => Date.parse(d + 'T12:00:00Z'), t0 = at(pts[0].d), span = at(pts[pts.length - 1].d) - t0;
+  const X = (i) => span > 0 ? L + ((at(pts[i].d) - t0) / span) * (R - L) : L + (i / (pts.length - 1)) * (R - L);
   const Y = (v) => B - ((v - lo) / (hi - lo)) * (B - T);
-  const gridVals = [hi - pad * 0, (hi + lo) / 2, lo + pad * 0];
-  const dpEff = (hi - lo) < 1 ? Math.max(dp, 2) : dp;
+  const dp = (hi - lo) < 1 ? Math.max(decimals ?? 1, 2) : decimals ?? 1;
   const grid = [hi, (hi + lo) / 2, lo].map(v =>
-    `<line x1="${L}" y1="${Y(v).toFixed(1)}" x2="${R}" y2="${Y(v).toFixed(1)}" stroke="rgba(255,255,255,.08)" stroke-width="1"/>
-     <text x="${W - 4}" y="${(Y(v) + 3.5).toFixed(1)}" fill="rgba(255,255,255,.51)" font-size="10" font-family="JetBrains Mono, ui-monospace, monospace" text-anchor="end">${v.toFixed(dpEff)}</text>`).join('');
+    `<line class="t-grid" x1="${L}" y1="${Y(v).toFixed(1)}" x2="${R}" y2="${Y(v).toFixed(1)}"/><text class="t-axis" x="${W - 4}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${v.toFixed(dp)}</text>`).join('');
   const line = 'M' + pts.map((p, i) => `${X(i).toFixed(1)} ${Y(p.v).toFixed(1)}`).join(' L');
-  const area = line + ` L${X(pts.length - 1).toFixed(1)} ${B} L${L} ${B} Z`;
-  const dots = pts.map((p, i) => i === pts.length - 1
-    ? `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="4.5" fill="#e3c886"/><circle cx="${X(i).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="8" fill="none" stroke="rgba(227,200,134,.35)" stroke-width="2"/>`
-    : `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="3" fill="#e3c886" opacity=".5"/>`).join('');
+  const last = pts.length - 1;
+  const dots = pts.map((p, i) => `<circle class="t-dot${i === last ? ' t-last' : ''}" cx="${X(i).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${i === last ? 5 : 3}"/>`).join('');
   const md = (d) => { const [y, m, dd] = d.split('-'); return `${Number(m)}/${Number(dd)}/${y.slice(-2)}`; };
-  const idxs = pts.length <= 4 ? pts.map((_, i) => i) : [0, Math.floor((pts.length - 1) / 3), Math.floor(2 * (pts.length - 1) / 3), pts.length - 1];
-  const xl = [...new Set(idxs)].map(i =>
-    `<text x="${X(i).toFixed(1)}" y="${H - 14}" fill="rgba(255,255,255,.51)" font-size="10" font-family="JetBrains Mono, ui-monospace, monospace" text-anchor="${i === 0 ? 'start' : i === pts.length - 1 ? 'end' : 'middle'}">${md(pts[i].d)}</text>`).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" style="display:block;width:100%" role="img" aria-label="${esc(pts.map(p => fmtD(p.d) + ': ' + p.v).join('; '))}">
-    ${grid}<path d="${area}" fill="rgba(227,200,134,.10)"/>
-    <path d="${line}" fill="none" stroke="#e3c886" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>${dots}${xl}</svg>`;
+  // First and last dates always show; the ones between only where there is room.
+  const shown = [0]; for (let i = 1; i < last; i++) if (X(i) - X(shown[shown.length - 1]) > 62 && X(last) - X(i) > 62) shown.push(i);
+  const xl = [...shown, last].map(i => `<text class="t-axis" x="${X(i).toFixed(1)}" y="${H - 12}" text-anchor="${i === 0 ? 'start' : i === last ? 'end' : 'middle'}">${md(pts[i].d)}</text>`).join('');
+  return `<svg class="trend" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(pts.map(p => fmtD(p.d) + ': ' + p.v).join('; '))}">${grid}
+    <path class="t-area" d="${line} L${X(last).toFixed(1)} ${B} L${L} ${B} Z"/><path class="t-line" d="${line}"/>${dots}${xl}</svg>`;
 }
-const chartCard = (title, sub, svg) => svg ? `<div class="card" style="padding:16px;display:flex;flex-direction:column;gap:8px;margin-top:12px">
-  <div style="display:flex;align-items:baseline;justify-content:space-between"><span style="font-size:13px;font-weight:700">${title}</span>
-  <span class="mono" style="font-size:10.5px;color:var(--ink4)">${sub}</span></div>${svg}</div>` : '';
-
 /* ════════ views ════════ */
-function headerHTML(title, subHTML) {
+function headerHTML(title, subHTML, eyebrow) {
   const back = ['meds','library','history'].includes(S.tab) ? '<button class="back-link" data-act="tab" data-tab="more">← More</button>' : '';
-  return `<section class="page-head page-${S.tab}">${back}<div class="page-heading"><div><p class="eyebrow">${esc((TAB_KIND[S.tab] ? S.viewDate : new Date()).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}))}</p><h1 class="big-title" id="main" tabindex="-1">${esc(title)}</h1></div>${TAB_KIND[S.tab] && tabItems().length ? ringHTML() : ''}</div>${S.tab === 'protocol' ? '<p class="page-intro">A little intention. Every day.</p>' : ''}${subHTML || ''}</section>`;
+  return `<section class="page-head page-${S.tab}">${back}<div class="page-heading"><div><p class="eyebrow">${esc(eyebrow || (TAB_KIND[S.tab] ? S.viewDate : new Date()).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}))}</p><h1 class="big-title" id="main" tabindex="-1">${esc(title)}</h1></div>${TAB_KIND[S.tab] && tabItems().length ? ringHTML() : ''}</div>${subHTML || ''}</section>`;
 }
 function shellHTML() {
   const cap = $('#sync-status');
@@ -514,54 +571,117 @@ function ringHTML() {
   </div>`;
 }
 
+// A date with a ring that fills as that day's doses are logged. Days ahead, or with nothing to show, stay plain.
+function dayRingHTML(d, items) {
+  const k = dkey(d), s = dayStats(d, items), show = k <= todayKey() && s.due > 0;
+  return { label: d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) + (show ? `, ${s.done} of ${s.due} logged` : ''),
+    html: `<span class="n ${show ? 'ringed' : ''} ${show && s.done === s.due ? 'full' : ''}" style="--p:${show ? Math.round(100 * s.done / s.due) : 0}">${d.getDate()}</span>` };
+}
 function weekHTML() {
   const start = new Date(S.viewDate); start.setDate(start.getDate() - start.getDay());
-  const curStart = new Date(); curStart.setDate(curStart.getDate() - curStart.getDay());
-  const atCurrentWeek = dkey(start) === dkey(curStart);
-  // days before the first log ever get no dot — the schedule has no history, so older weeks would read as missed doses
-  const firstK = S.data.logs.reduce((m, l) => { const lk = (l.datetime || '').slice(0, 10); return lk && (!m || lk < m) ? lk : m; }, '');
   let cells = '';
   for (let i = 0; i < 7; i++) {
     const d = new Date(start); d.setDate(start.getDate() + i);
-    const k = dkey(d);
-    const due = tabItems().filter(c => dueOn(c, d));
-    const done = due.length > 0 && due.every(c => logFor(c, k));
-    const has = due.length > 0 && k <= todayKey() && (!firstK || k >= firstK);
-    const sel = k === dkey(S.viewDate), today = k === todayKey();
-    cells += `<button class="day ${sel?'sel':''} ${today?'today':''}" data-act="day" data-k="${k}" aria-pressed="${sel}" ${today ? 'aria-current="date"' : ''} aria-label="${d.toDateString()}">
-      <span class="n">${d.getDate()}</span><span class="w">${'SMTWTFS'[d.getDay()]}</span>
-      <span class="d ${!has?'none':done?'done':''}"></span></button>`;
+    const k = dkey(d), sel = k === dkey(S.viewDate), today = k === todayKey(), ring = dayRingHTML(d, tabItems());
+    cells += `<button class="day ${sel?'sel':''} ${today?'today':''}" data-act="day" data-k="${k}" aria-pressed="${sel}" ${today ? 'aria-current="date"' : ''} aria-label="${esc(ring.label)}">
+      <span class="w">${'SMTWTFS'[d.getDay()]}</span>${ring.html}</button>`;
   }
-  const chev = (dir, off, label, path) => `<button class="wknav" data-act="weeknav" data-dir="${dir}" ${off ? 'disabled' : ''} aria-label="${label}">
+  const chev = (dir, label, path) => `<button class="wknav" data-act="weeknav" data-dir="${dir}" aria-label="${label}">
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg></button>`;
-  return `<div class="week" role="group" aria-label="Choose a day">${chev(-1, false, 'Previous week', 'M15 6l-6 6 6 6')}${cells}${chev(1, atCurrentWeek, 'Next week', 'M9 6l6 6-6 6')}</div>${isToday() ? '' : '<button class="today-link" data-act="today">← Back to today</button>'}`;
+  return `<div class="week" role="group" aria-label="Choose a day">${chev(-1, 'Previous week', 'M15 6l-6 6 6 6')}${cells}${chev(1, 'Next week', 'M9 6l6 6-6 6')}</div>${isToday() ? '' : '<button class="today-link" data-act="today">← Back to today</button>'}`;
 }
 
+/* ── the house: its windows light up as the day's doses are logged. Decorative; the headline says the same in words ── */
+const HOUSE_WINDOWS = [ // corners in the film's own 1920×1080 frame (the camera never moves), in the order they light
+  '888,560 962,557 961,739 888,739', '773,586 830,570 828,742 774,747', '1046,546 1105,538 1107,719 1048,723',
+  '893,280 964,277 962,416 893,416', '786,306 835,298 834,433 788,438', '1038,262 1096,239 1098,384 1040,400',
+  '1201,182 1273,161 1284,318 1212,337', '901,79 960,79 959,166 901,166', '796,113 833,104 832,186 798,196',
+  '1543,343 1688,309 1736,606 1560,622', '1796,313 1888,309 1926,582 1834,577',
+];
+function lightHouse() {
+  const house = $('#house');
+  if (!house) return;
+  if (!house.innerHTML) house.innerHTML = '<defs><radialGradient id="lamp"><stop offset="0" stop-color="#ffcf7d" stop-opacity=".8"/><stop offset=".45" stop-color="#ffb04f" stop-opacity=".3"/><stop offset="1" stop-color="#ff9a38" stop-opacity="0"/></radialGradient></defs>' +
+    HOUSE_WINDOWS.map((pts, i) => {
+      const p = pts.split(' ').map(q => q.split(',').map(Number)), mid = (j) => (Math.min(...p.map(q => q[j])) + Math.max(...p.map(q => q[j]))) / 2;
+      const w = Math.max(...p.map(q => q[0])) - Math.min(...p.map(q => q[0])), h = Math.max(...p.map(q => q[1])) - Math.min(...p.map(q => q[1]));
+      return `<g class="win" style="--i:${i}"><polygon class="shade" points="${pts}"/><polygon class="pane" points="${pts}"/><ellipse class="halo" cx="${mid(0)}" cy="${mid(1)}" rx="${w * 1.5}" ry="${h * 1.05}" fill="url(#lamp)"/></g>`;
+    }).join('');
+  const s = S.loaded ? dayStats(S.tab === 'protocol' ? S.viewDate : new Date(), injections()) : { due: 0, done: 0 };
+  // Every window is lit only when nothing is left; until then each logged dose brings on its share.
+  const lit = s.done === s.due ? HOUSE_WINDOWS.length : Math.floor(s.done / s.due * (HOUSE_WINDOWS.length - 1));
+  house.setAttribute('data-lit', lit); if (window.street) window.street.lit = lit;
+  document.querySelectorAll('#house .win').forEach((el, i) => el.classList.toggle('lit', i < lit));
+}
+
+// The syringe is a ray-traced render in three layers (plunger, empty glass, full glass), cut at the exact draw.
+// In the renders the scale runs from 40 to 206 of 240; it is stretched so those two marks land on L and R.
+const fluidOf = (c) => { const t = c ? c.name + ' ' + (c.category || '') : ''; return /testosterone|nandrolone|deca\b|masteron|drostanolone|primobolan|methenolone|cypionate|enanthate|propionate|decanoate|\boil\b/i.test(t) ? 'oil' : /klow|glow|ghk|copper/i.test(t) ? 'copper' : 'water'; };
+function glassHTML(x, { L, R, cy, w, h, fluid }) {
+  const k = (R - L) / 166, pic = (name, dx, id = '') => `<image ${id} href="assets/syringe-${name}.webp" x="${dx.toFixed(2)}" y="${(cy - 15 * k).toFixed(2)}" width="${(240 * k).toFixed(2)}" height="${(30 * k).toFixed(2)}"/>`;
+  return `<svg id="plg" x="${x}" width="${w}" height="${h}">${pic('plunger', 0)}</svg><svg id="men" x="${x}" width="${w}" height="${h}">${pic('glass', L - 40 * k - x, 'id="emp"')}</svg><svg id="liq" width="${x}" height="${h}">${pic(fluid, L - 40 * k)}</svg>`;
+}
+// A row's syringe, on the smallest real barrel (30, 50 or 100 units) that holds the draw.
+function syringeHTML(units, c) {
+  const cap = units <= 30 ? 30 : units <= 50 ? 50 : 100, L = 40, R = 206, at = (u) => (L + Math.min(1, u / cap) * (R - L)).toFixed(1);
+  const ticks = Array.from({ length: cap / 5 - 1 }, (_, i) => `<path d="M${at((i + 1) * 5)} 5.2v${i % 2 ? 5 : 3}"/>`).join('');
+  const numbers = Array.from({ length: cap === 100 ? 5 : cap / 10 }, (_, i) => { const n = (i + 1) * (cap === 100 ? 20 : 10); return `<text class="sy-n" x="${at(n)}" y="33" text-anchor="middle">${n}</text>`; }).join('');
+  return `<svg class="syringe" viewBox="0 0 240 34" aria-hidden="true">${glassHTML(at(units), { L, R, cy: 12, w: 240, h: 24, fluid: fluidOf(c) }).replace(/ id="\w+"/g, '')}<g class="sy-ticks">${ticks}</g>${numbers}</svg>`;
+}
+// what it is for in one line: two benefits, or else the first sentence of the purpose
+const inShort = (c) => (c.benefits || []).slice(0, 2).join(' · ') || (/^.*?[.!?](?=\s|$)/.exec(String(c.purpose || '').trim()) || [String(c.purpose || '')])[0];
+
 function doseCardHTML(c, glow) {
-  const k = dkey(S.viewDate);
-  const log = logFor(c, k);
-  const conc = concOf(c);
-  const units = conc > 0 ? Math.round(((log ? log.doseMcg : c.doseMcg) / conc) * 10) / 10 : null;
-  const state = log ? 'logged' : '';
-  const isIU = c.unit === 'IU';
-  const amt = log ? log.doseMcg : c.doseMcg;
-  const heroV = units != null ? units : isIU ? Math.round(amt).toLocaleString() : (amt >= 1000 ? (amt/1000).toFixed(1).replace(/\.0$/,'') : Math.round(amt));
-  const heroU = units != null ? 'units' : isIU ? 'IU' : (amt >= 1000 ? 'mg' : 'mcg');
-  const meta = log
-    ? `Logged ${clock(log.datetime)}`
-    : ((c.schedule && c.schedule.days && c.schedule.days.length === 0) ? `PRN · last ${relDay((lastLog(c)||{}).datetime)}` : `${esc(c.timing || 'Daily')} · set by Roman`);
-  return `<div class="card dose-wrap dose-photo ${/oral/i.test(c.category || '') ? 'photo-oral' : 'photo-vial'} ${state} ${S.role === 'admin' ? 'has-edit' : ''} ${glow && !log ? 'glow' : ''}"><button class="dose press" data-act="opendose" data-id="${esc(c.id)}" aria-label="${log ? 'Review logged dose for' : 'Review and log'} ${esc(c.name)}" ${c.purpose ? `aria-describedby="purpose-${esc(c.id)}"` : ''}>
-    <div class="r1">
-      <span style="display:flex;align-items:center;gap:6px"><span class="rt">${/oral/i.test(c.category || '') ? I.pill : I.inject}</span><span class="rtl">${esc((c.category||'Inject').split(' ')[0])}</span></span>
-      <span style="display:flex;gap:6px;align-items:center">
-        <span class="ring ${log && c.id === flashId ? 'pop' : ''}">${log ? I.check('#06231a') : I.plus('#e3c886')}${log && c.id === flashId ? '<span class="rip"></span>' : ''}</span>
-      </span>
-    </div>
-    <div class="nm">${esc(c.name)}</div>
-    ${c.purpose ? `<div class="dose-purpose" id="purpose-${esc(c.id)}">${esc(c.purpose)}</div>` : ''}
-    <div class="hero"><span class="hv">${heroV}</span><span class="hu">${heroU}</span><span class="by">${units != null ? fmtAmt(log ? log.doseMcg : c.doseMcg, c.unit) + ' · ' + mlOf(units) : ''}</span></div>
-    <div class="ft"><span class="mt">${meta}</span><span class="dose-action">${log ? 'View log' : 'Review & log'} ↗</span></div>
-  </button>${S.role === 'admin' ? `<button class="dose-edit" data-act="editcomp" data-id="${esc(c.id)}" aria-label="Edit ${esc(c.name)}">${I.pencil}</button>` : ''}</div>`;
+  const k = dkey(S.viewDate), log = logFor(c, k), prn = blockOf(c) === 'prn', oral = /oral/i.test(c.category || '');
+  const amt = log ? log.doseMcg : c.doseMcg, units = planUnits(c, amt);
+  const [heroV, heroU] = units != null ? [units, 'units'] : c.unit === 'IU' ? [Math.round(amt).toLocaleString(), 'IU'] : fmtMcg(Number(amt) || null).split(' ');
+  const check = !log && !prn && k <= todayKey() ? doseCheck(c) : '';
+  const quick = !log && !prn && !check && k <= todayKey(), busy = saving.has(c.id);
+  const amount = units != null ? `${fmtAmt(amt, c.unit)} · ${mlOf(units)}` : oral ? 'by mouth' : '';
+  const status = log ? `Logged ${clock(log.datetime)}${log.by && log.by !== S.role ? ' by ' + esc(personOf(log.by)) : ''}` : prn ? `As needed · last ${relDay((lastLog(c)||{}).datetime)}` : esc(check);
+  const pop = log && c.id === flashId;
+  return `<div class="card dose-row ${log ? 'logged' : ''} ${S.role === 'admin' ? 'has-edit' : ''} ${glow && !log ? 'glow' : ''} ${check ? 'needs-check' : ''}"><button class="dose press" data-act="opendose" data-id="${esc(c.id)}" aria-label="${log ? 'Review logged dose for' : 'Review and log'} ${esc(c.name)}" aria-describedby="about-${esc(c.id)}">
+    <span class="nm">${esc(c.name)}</span>
+    <span class="about" id="about-${esc(c.id)}">${inShort(c) && !log ? `<span class="dose-purpose">${esc(inShort(c))}</span>` : ''}
+      <span class="hero"><span class="hv">${heroV}</span><span class="hu">${heroU || ''}</span><span class="by">${amount}</span></span>
+      ${status ? `<span class="mt">${status}</span>` : ''}</span>
+    ${units != null && !log ? syringeHTML(units, c) : ''}</button>${S.role === 'admin' ? `<button class="dose-edit" data-act="editcomp" data-id="${esc(c.id)}" aria-label="Edit ${esc(c.name)}">${I.pencil}</button>` : ''}${quick
+    ? `<button class="tick" data-act="quicklog" data-id="${esc(c.id)}" ${busy ? 'disabled aria-busy="true"' : ''} aria-label="Log ${esc(c.name)} as planned, ${esc(heroV + ' ' + heroU)}">${I.check('currentColor', 22)}</button>`
+    : `<span class="tick ${log ? 'on' : 'open'} ${pop ? 'pop' : ''}" aria-hidden="true">${log ? I.check('currentColor', 22) : I.chev}${pop ? '<span class="rip"></span>' : ''}</span>`}</div>`;
+}
+
+const COUNT_WORDS = ['None', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
+function dayHeadline(due, left) {
+  const k = dkey(S.viewDate), word = (n) => COUNT_WORDS[n] || String(n);
+  if (k > todayKey()) return due ? word(due) + ' planned' : 'Nothing planned';
+  if (!due) return isToday() ? 'A day off' : 'Nothing due';
+  if (!left) return 'All done';
+  return word(left) + (isToday() ? ' to go' : ' unlogged');
+}
+function dayEyebrow() {
+  if (!isToday()) return S.viewDate.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  const h = new Date().getHours(), part = h < 5 ? 'night' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening';
+  return `${part === 'night' ? 'Up late' : 'Good ' + part}, ${S.role === 'admin' ? 'Roman' : 'Scott'} · ${S.viewDate.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`;
+}
+// Yesterday's gaps, offered once: he may have taken a dose and not logged it. It never suggests taking one late.
+function yesterdayHTML() {
+  if (!isToday()) return '';
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  const k = dkey(y), { open } = dayStats(y, injections());
+  if (!open.length || localStorage.getItem('scott_yesterday_seen') === k) return '';
+  return `<div class="yesterday"><p><strong>Not logged yesterday</strong>${open.map(c => esc(protocolOn(c, y).name)).join(', ')}</p>
+    <button class="btn-ghost" data-act="day" data-k="${k}">Open</button><button class="iconbtn" data-act="skip-yesterday" data-k="${k}" aria-label="Dismiss">×</button></div>`;
+}
+function comingUpHTML() {
+  if (!isToday()) return '';
+  for (let i = 1; i <= 7; i++) {
+    const d = new Date(); d.setDate(d.getDate() + i);
+    const due = injections().filter(c => dueOn(c, d)).map(c => protocolOn(c, d));
+    if (!due.length) continue;
+    const what = due.map(c => { const u = planUnits(c, c.doseMcg); return `<span>${esc(c.name)} <b>${u != null ? u + ' units' : fmtAmt(c.doseMcg, c.unit)}</b></span>`; }).join('');
+    return `<button class="coming-up" data-act="day" data-k="${dkey(d)}"><span class="cu-day">${i === 1 ? 'Tomorrow' : d.toLocaleDateString(undefined, { weekday: 'long' })}</span><span class="cu-list">${what}</span>${I.chev}</button>`;
+  }
+  return '';
 }
 
 function protocolView() {
@@ -569,29 +689,24 @@ function protocolView() {
   const k = dkey(S.viewDate);
   const byBlock = { am: [], pm: [], prn: [] };
   comps.forEach(c => { if (dueOn(c, S.viewDate) || blockOf(c) === 'prn') byBlock[blockOf(c)].push(c); });
-  const glowId = (byBlock.am.concat(byBlock.pm).find(c => !logFor(c, k)) || {}).id;
-  const title = isToday() ? 'Today' : S.viewDate.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+  const scheduled = byBlock.am.concat(byBlock.pm), left = scheduled.filter(c => !logFor(c, k));
   let body = '';
   if (!comps.length) {
-    body = `<div style="margin:56px auto 0;max-width:280px;padding:36px 20px;border-radius:18px;background:#112a21;border:1px dashed rgba(255,255,255,.12);display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center">
-      <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.34)" stroke-width="1.6" stroke-linecap="round"><path d="M18 3l3 3M16 5l3 3"/><path d="M17.5 6.5L9 15l-1.5 4.5L3 21l1.5-4.5L13 8"/></svg>
-      <div style="font-size:17px;font-weight:700">No compounds yet</div>
-      <div style="font-size:14px;color:var(--ink3);line-height:1.45">${S.role === 'admin' ? 'Add the first compound to build the protocol.' : "Roman hasn't set up the protocol yet."}</div>
-      ${S.role === 'admin' ? '<button class="btn-primary" style="margin-top:6px" data-act="addcomp">Add compound</button>' : ''}
-    </div>`;
+    body = `<div class="empty-state"><h2>No compounds yet</h2><p>${S.role === 'admin' ? 'Add the first compound to build the protocol.' : "Roman hasn't set up the protocol yet."}</p>
+      ${S.role === 'admin' ? '<button class="btn-primary" style="margin-top:16px" data-act="addcomp">Add compound</button>' : ''}</div>`;
   } else {
-    const scheduled = byBlock.am.concat(byBlock.pm);
-    const logged = scheduled.filter(c => logFor(c, k)).length;
-    body = `<div class="schedule-summary" aria-label="Daily summary"><span><strong>${scheduled.length}</strong>Scheduled</span><span><strong>${logged}</strong>Logged</span><span><strong>${scheduled.length - logged}</strong>Remaining</span></div>`;
-    const sect = (id, label) => byBlock[id].length ? `<section class="protocol-block" aria-label="${label}">
-      <div class="sect"><span class="t">${label}</span><span class="r"></span>
-        <span class="c">${countTxt(byBlock[id], k)}</span></div>
-      <div class="grid2">${byBlock[id].map(c => doseCardHTML(c, c.id === glowId)).join('')}</div></section>` : '';
-    body += (!scheduled.length ? '<div class="empty-state"><h2>No scheduled doses</h2><p>Nothing is scheduled for this day. Choose another day to see its protocol.</p></div>' : '') + '<div class="protocol-blocks">' + sect('am', 'Morning') + sect('pm', 'Evening') + '</div>' +
-      (byBlock.prn.length ? `<div class="sect"><span class="t">As Needed</span><span class="r"></span><span class="c">PRN</span></div>
-       <div class="grid2">${byBlock.prn.map(c => doseCardHTML(c, false)).join('')}</div>` : '');
+    const sect = (id, label) => {
+      if (!byBlock[id].length) return '';
+      const ready = readyDoses(id).length;
+      // logged rows shrink and move down, so what is left to do stays at the top
+      const rows = [...byBlock[id]].sort((a, b) => !!logFor(a, k) - !!logFor(b, k));
+      return `<section class="protocol-block" aria-label="${label}"><div class="sect"><h2 class="t">${label}</h2>${ready > 1
+        ? `<button class="log-all" data-act="logblock" data-block="${id}">Log all ${ready}</button>` : `<span class="c">${id === 'prn' ? '' : countTxt(byBlock[id], k)}</span>`}</div>
+        <div class="dose-list">${rows.map(c => doseCardHTML(c, left[0] && c.id === left[0].id)).join('')}</div></section>`;
+    };
+    body += (!scheduled.length ? '<div class="empty-state"><h2>No scheduled doses</h2><p>Nothing is scheduled for this day.</p></div>' : '') + '<div class="protocol-blocks">' + sect('am', 'Morning') + sect('pm', 'Evening') + '</div>' + sect('prn', 'As Needed');
     if (S.role === 'admin') {
-      body += `<button class="btn-primary" style="margin-top:18px" data-act="addcomp">${I.plus('#04211b')} Add compound</button>
+      body += `<button class="btn-primary" style="margin-top:18px" data-act="addcomp">${I.plus('currentColor')} Add compound</button>
       <div class="fine" style="margin-top:8px">Only you see this button.</div>`;
       const inactive = S.data.compounds.map(c => protocolOn(c, S.viewDate)).filter(c => c.active === false && kindOf(c) === 'inject');
       if (inactive.length) body += `<div class="sect"><span class="t">Inactive</span><span class="r"></span><span class="c">${inactive.length}</span></div>` +
@@ -599,7 +714,8 @@ function protocolView() {
           <button class="btn-ghost" style="height:44px;font-size:13px" data-act="editcomp" data-id="${esc(c.id)}">Edit / Reactivate</button></div>`).join('');
     }
   }
-  return headerHTML(title, weekHTML()) + nextRoutineHTML() + `<div style="padding:4px 16px 0" class="fade">${body}</div>`;
+  return headerHTML(comps.length ? dayHeadline(scheduled.length, left.length) : 'Today', weekHTML(), dayEyebrow()) +
+    `<div class="page-content today">${yesterdayHTML()}${body}${routinesHTML()}${comingUpHTML()}</div>`;
 }
 
 /* ════════ Supplements: the morning and night stacks — not logged, one reminder each ════════ */
@@ -782,22 +898,23 @@ function labsView() {
   } else {
     const documents = new Map();
     for (const p of chosen ? [chosen] : labs) for (const src of p.sources || []) documents.set(src.id, src);
-    body = `<div class="record-controls"><label class="lbl" for="lab-date">Results to show</label><select class="well" id="lab-date"><option value="">Latest value of each marker</option>${labs.map(p => `<option value="${esc(p.date)}" ${chosen === p ? 'selected' : ''}>${fmtD(p.date)} · ${(p.markers || []).length} ${(p.markers || []).length === 1 ? 'result' : 'results'}</option>`).join('')}</select><label class="lbl" for="lab-search">Find a marker</label><input class="well" id="lab-search" type="search" placeholder="Search blood results" value="${esc(S.labQuery)}"></div>`;
+    body = `<div class="lab-tools"><label class="lbl" for="lab-date">Results to show</label><select class="well" id="lab-date"><option value="">Latest results</option>${labs.map(p => `<option value="${esc(p.date)}" ${chosen === p ? 'selected' : ''}>${fmtD(p.date)} · ${(p.markers || []).length} ${(p.markers || []).length === 1 ? 'result' : 'results'}</option>`).join('')}</select><label class="lbl" for="lab-search">Find a marker</label><input class="well" id="lab-search" type="search" placeholder="Find a marker" value="${esc(S.labQuery)}"></div>`;
     body += `<div class="filter-pills" aria-label="Filter blood results"><button data-act="lab-filter" data-filter="all" aria-pressed="${S.labFilter === 'all'}">All results · ${seen.size}</button><button data-act="lab-filter" data-filter="outside" aria-pressed="${S.labFilter === 'outside'}">Outside report range · ${[...seen.values()].filter(({m})=>outsideReportRange(m)).length}</button></div><p class="result-count" id="lab-result-count" aria-live="polite">${[...seen.values()].filter(({m})=>m.name.toLowerCase().includes(S.labQuery.toLowerCase().trim()) && (S.labFilter !== 'outside' || outsideReportRange(m))).length} of ${seen.size} results shown</p>`;
     if (documents.size) body += `<details class="card record-archive" data-open="lab-reports" ${openAttr('lab-reports')}><summary>Original reports <span>${documents.size} files</span></summary><div>${[...documents.values()].map(documentButton).join('')}</div></details>`;
-    body += [...seen.values()].map(({ m, date }) => {
+    // results the lab flagged come first; everything else keeps the report's order
+    body += [...seen.values()].sort((a, b) => outsideReportRange(b.m) - outsideReportRange(a.m)).map(({ m, date }) => {
       const v = Number(m.value), hasValue = hasNumber(m.value);
       const hasLo = hasNumber(m.lo), hasHi = hasNumber(m.hi);
       const lo = hasLo ? Number(m.lo) : 0, hi = hasHi ? Number(m.hi) : Math.max(v * 1.5, lo + 1);
       const hasReference = (hasLo || hasHi) && !(hasLo && hasHi && hi < lo);
-      const span = (hi - lo) || 1, dispLo = lo - span * 0.3, dispSpan = span * 1.6;
+      const span = (hi - lo) || 1, dispLo = hasLo ? lo - span * 0.3 : lo, dispSpan = hi + span * 0.3 - dispLo;
       const pct = Math.max(3, Math.min(97, ((v - dispLo) / dispSpan) * 100));
       const zL = Math.max(0, Math.min(100, ((lo - dispLo) / dispSpan) * 100));
       const zR = hasHi ? Math.max(0, Math.min(100, ((hi - dispLo) / dispSpan) * 100)) : 100;
       const flagged = outsideReportRange(m);
       const col = flagged ? 'var(--warn)' : hasValue && hasReference ? 'var(--ok)' : 'var(--ink3)';
       const verdict = flagged ? (m.flag === 'L' || (hasValue && hasLo && v < lo) ? 'Below range' : m.flag === 'H' || (hasValue && hasHi && v > hi) ? 'Above range' : 'Flagged') : !hasValue ? 'Reported result' : !hasReference ? 'No reference range' : 'In range';
-      const reference = m.reference || (hasReference ? `${hasLo ? m.lo : '—'}–${hasHi ? m.hi : '—'}` : 'Not provided');
+      const reference = m.reference || (!hasReference ? 'Not provided' : !hasLo ? `up to ${m.hi}` : !hasHi ? `${m.lo} or higher` : `${m.lo}–${m.hi}`);
       const tr = markerHistory(m);
       return `<article class="card lab-result ${flagged ? 'lab-flagged' : ''}" data-marker="${esc(m.name.toLowerCase())}" data-outside="${flagged}" ${m.name.toLowerCase().includes(S.labQuery.toLowerCase().trim()) && (S.labFilter !== 'outside' || flagged) ? '' : 'hidden'}>
         <div class="lab-heading"><h2>${esc(m.name)}</h2><time class="mono" datetime="${esc(date)}">${fmtD(date)}</time></div>
@@ -811,7 +928,7 @@ function labsView() {
     body += `<p class="fine" id="lab-no-results" ${[...seen.values()].some(({m}) => m.name.toLowerCase().includes(S.labQuery.toLowerCase().trim()) && (S.labFilter !== 'outside' || outsideReportRange(m))) ? 'hidden' : ''}>No matching results. Try another search or choose All results.</p>`;
   }
   if (S.role === 'admin') body += `<button class="btn-primary" style="margin-top:16px" data-act="addlab">${I.plus('#04211b')} Add blood panel</button>`;
-  return headerHTML('Labs', latest ? `<div class="sub" style="margin-top:4px">${labs.length} collection dates · latest ${fmtD(latest.date)}<br>Explore results by date or download an original report.</div>` : '') +
+  return headerHTML('Labs', latest ? `<div class="sub" style="margin-top:4px">${labs.length} collection dates · latest ${fmtD(latest.date)}</div>` : '') +
     `<div style="padding:14px 16px 0;display:flex;flex-direction:column;gap:12px" class="fade">${body}</div>`;
 }
 
@@ -826,7 +943,7 @@ function progressView() {
   if (!last) {
     body = `<div class="fine" style="margin-top:40px">${S.role === 'admin' ? 'Add the first InBody scan below.' : 'InBody scans Roman uploads will appear here.'}</div>`;
   } else {
-    body += `<div class="record-controls scan-controls"><label class="lbl" for="scan-date">Measurement</label><select class="well" id="scan-date">${[...scans].reverse().map(x => `<option value="${esc(x.id || '')}" ${x === last ? 'selected' : ''}>${scanLabel(x)}</option>`).join('')}</select>${earlier.length ? `<label class="lbl" for="scan-baseline">Compare with</label><select class="well" id="scan-baseline">${[...earlier].reverse().map(x=>`<option value="${esc(x.id || '')}" ${x === first ? 'selected' : ''}>${scanLabel(x)}</option>`).join('')}</select><p class="sub" id="scan-comparison">Change from ${scanLabel(first)} to ${scanLabel(last)}. Deltas describe measurements, not a health rating.</p>` : '<p class="sub">This is the first measurement. Choose a later measurement to compare with an earlier scan.</p>'}</div>`;
+    const controls = `<div class="record-controls scan-controls"><label class="lbl" for="scan-date">Measurement</label><select class="well" id="scan-date">${[...scans].reverse().map(x => `<option value="${esc(x.id || '')}" ${x === last ? 'selected' : ''}>${scanLabel(x)}</option>`).join('')}</select>${earlier.length ? `<label class="lbl" for="scan-baseline">Compare with</label><select class="well" id="scan-baseline">${[...earlier].reverse().map(x=>`<option value="${esc(x.id || '')}" ${x === first ? 'selected' : ''}>${scanLabel(x)}</option>`).join('')}</select><p class="sub" id="scan-comparison">Change from ${scanLabel(first)} to ${scanLabel(last)}.</p>` : '<p class="sub">This is the first measurement. Choose a later measurement to compare with an earlier scan.</p>'}</div>`;
     const dl = (v) => {
       if (first === last || v == null || !Number.isFinite(v)) return '';
       const arrow = v <= 0 ? '<path d="M12 5v14M5 12l7 7 7-7"/>' : '<path d="M12 19V5M5 12l7-7 7 7"/>';
@@ -841,13 +958,12 @@ function progressView() {
       ${tile('Muscle mass', fmtv(last.smmLb), 'lb', dl(hasNumber(last.smmLb) && hasNumber(first?.smmLb) ? last.smmLb - first.smmLb : null, false))}
       ${tile('Body fat', fmtv(last.pbfPct), '%', dl(hasNumber(last.pbfPct) && hasNumber(first?.pbfPct) ? last.pbfPct - first.pbfPct : null, true))}
     </div>`;
+    body += controls;
     const series = (key) => scans.filter(x => hasNumber(x[key])).map(x => ({ d: x.date, v: Number(x[key]) }));
-    const w = series('weightLb'), sm = series('smmLb'), bf = series('pbfPct');
-    body += chartCard('Weight (lb)', w.length + ' scans', trendSVG(w, 1));
-    body += chartCard('Skeletal Muscle Mass (lb)', sm.length + ' scans', trendSVG(sm, 1));
-    const sl = series('slmLb');
-    body += chartCard('Soft Lean Mass (lb)', sl.length + ' scans', trendSVG(sl, 1));
-    body += chartCard('Percent Body Fat (%)', bf.length + ' scans', trendSVG(bf, 1));
+    const charts = [['weightLb', 'Weight', 'lb'], ['smmLb', 'Muscle', 'lb'], ['slmLb', 'Lean mass', 'lb'], ['pbfPct', 'Body fat', '%']].map(([key, label, unit]) => ({ key, label, unit, pts: series(key) })).filter(x => x.pts.length > 1);
+    const chart = charts.find(x => x.key === S.metric) || charts[0];
+    if (chart) body += `<section class="card metric-chart" aria-label="Trend"><div class="segments" role="group" aria-label="Choose a measurement">${charts.map(x => `<button data-act="metric" data-metric="${x.key}" aria-pressed="${x === chart}">${x.label}</button>`).join('')}</div>
+      <p class="chart-note">${chart.pts.length} scans · ${chart.unit}</p>${trendSVG(chart.pts, 1)}</section>`;
     const row = (l, v, u) => `<div style="display:flex;align-items:center;gap:10px">
       <span style="flex:1;font-size:13px;color:var(--ink2)">${l}</span>
       <span class="mono" style="font-size:15px;font-weight:700">${v != null ? v : '—'}</span>
@@ -866,8 +982,26 @@ function progressView() {
   if (last?.source) body += `<div class="card" style="padding:4px 16px;margin-top:12px">${documentButton(last.source)}</div>`;
   if (S.role === 'admin') body += `<button class="btn-primary" style="margin-top:16px" data-act="addscan">${I.plus('#04211b')} Add InBody scan</button>`;
   else body += `<div class="fine" style="margin-top:14px">Scans are uploaded by Roman from the InBody H40.</div>`;
+  body = consistencyHTML() + (last ? '<div class="sect"><h2 class="t">Body measurements</h2></div>' : '') + body;
   return headerHTML('Progress', last ? `<div class="sub" style="margin-top:4px">${scans.length} InBody measurements · latest <span class="mono" style="color:var(--ink2)">${fmtD(newest.date)}</span></div>` : '') +
     `<div style="padding:14px 16px 0;display:flex;flex-direction:column;gap:0" class="fade">${body}</div>`;
+}
+
+// Five weeks of logging, one ring per day. Tapping a day opens it, so a forgotten entry is quick to add.
+function consistencyHTML() {
+  const items = injections(), start = new Date(); start.setDate(start.getDate() - start.getDay() - 28);
+  if (!S.data.logs.some(l => items.some(c => c.id === l.compoundId))) return '';
+  let due = 0, done = 0, cells = '';
+  for (let i = 0; i < 35; i++) {
+    const d = new Date(start); d.setDate(start.getDate() + i);
+    const k = dkey(d), ring = dayRingHTML(d, items), s = dayStats(d, items);
+    if (k < todayKey()) { due += s.due; done += s.done; } // today is still in progress
+    cells += k > todayKey() ? `<span class="day ahead" aria-hidden="true"><span class="n">${d.getDate()}</span></span>`
+      : `<button class="day ${k === todayKey() ? 'today' : ''}" data-act="open-day" data-k="${k}" aria-label="${esc(ring.label)}">${ring.html}</button>`;
+  }
+  const run = streakDays(items);
+  return `<section class="card consistency" aria-label="Logging, last five weeks"><div class="cons-head"><div><strong>${done}<small> of ${due}</small></strong><span>doses logged, last five weeks</span></div>${run > 1 ? `<div><strong>${run}</strong><span>days in a row</span></div>` : ''}</div>
+    <div class="cal"><div class="cal-days" aria-hidden="true">${[...'SMTWTFS'].map(x => `<span>${x}</span>`).join('')}</div>${cells}</div><p class="fine">A full ring means everything was logged. Tap a day to open it.</p></section>`;
 }
 
 function setupView() {
@@ -889,10 +1023,13 @@ function tabbarHTML() {
   const more = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
   return `<nav class="tabbar" role="tablist" aria-label="Protocol sections">${T.map(([id,l]) => `<button class="tab ${active === id ? 'on' : ''}" role="tab" aria-selected="${active === id}" data-act="tab" data-tab="${id}">${I.tabs[id] || more}<span>${l}</span></button>`).join('')}</nav>`;
 }
-function nextRoutineHTML() {
-  const next = window.ScottInsights?.nextStack(S.data.stacks || [], new Date());
+function routinesHTML() {
+  const stacks = S.data.stacks || [], next = window.ScottInsights?.nextStack(stacks, new Date());
   if (!next || !isToday()) return '';
-  return `<button class="next-routine" data-act="open-stack" data-stack="${esc(next.id)}"><span class="routine-icon" aria-hidden="true">${next.id === 'am' ? '☀' : '☾'}</span><span><span class="routine-kicker">${next.dayOffset ? 'Tomorrow’s routine' : 'Next routine'}</span><strong>${esc(next.name)}</strong></span><span class="routine-time">${esc(clockOf(next.time))}<span>View stack ${I.chev}</span></span></button>`;
+  return `<section aria-label="Stacks"><div class="sect"><h2 class="t">Stacks</h2></div><div class="routines">${stacks.map(st => {
+    const n = S.data.compounds.filter(c => c.stack === st.id && c.active !== false).length;
+    return `<button class="routine routine-${esc(st.id)} ${st.id === next.id ? 'is-next' : ''}" data-act="open-stack" data-stack="${esc(st.id)}"><span class="routine-time">${esc(clockOf(st.time))}${st.id === next.id ? `<em>${next.dayOffset ? 'Tomorrow' : 'Next'}</em>` : ''}</span><strong>${esc(st.name)}</strong><small>${n} item${n === 1 ? '' : 's'}</small></button>`;
+  }).join('')}</div></section>`;
 }
 function moreView() {
   const row = (tab,title,sub) => `<button class="menu-row" data-act="tab" data-tab="${tab}"><span>${I.tabs[tab] || I.tabs.protocol}</span><span><strong>${title}</strong><small>${sub}</small></span>${I.chev}</button>`;
@@ -900,7 +1037,14 @@ function moreView() {
 }
 function historyView() {
   const rows = window.ScottInsights?.activityRows(S.data,{query:S.historyQuery,from:S.historyFrom,to:S.historyTo}) || [];
-  const rowHTML = rows.map(r=>`<article class="history-row"><span class="history-mark" aria-hidden="true">${I.check('currentColor',18)}</span><div><h2>${esc(r.name)}</h2><p>${esc(r.doseText || 'Recorded as taken')}</p><time datetime="${esc(r.datetime)}">${esc(Number.isNaN(new Date(r.datetime).getTime()) ? 'Date unavailable' : new Date(r.datetime).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}))}</time></div><span class="history-by">${esc(r.by || '')}</span></article>`).join('');
+  let day = '';
+  const rowHTML = rows.map(r => {
+    const when = new Date(r.datetime), known = !Number.isNaN(when.getTime()), heading = known ? r.date : 'unknown';
+    const head = heading === day ? '' : `<h2 class="history-day">${known ? esc(when.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: when.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })) : 'Date unavailable'}</h2>`;
+    day = heading;
+    return `${head}<article class="history-row"><h3>${esc(r.name)}</h3><p>${esc(r.doseText || 'Recorded as taken')}${r.syringeUnits !== '' ? ` · ${esc(r.syringeUnits)} units` : ''}</p>
+      <span class="history-by">${known ? `<time datetime="${esc(r.datetime)}">${esc(clock(r.datetime))}</time>` : ''}${r.by ? ' · ' + esc(personOf(r.by)) : ''}</span></article>`;
+  }).join('');
   return headerHTML('Dose history', '<p class="page-intro">A record of what you logged. Supplement stacks don’t need check-ins.</p>') + `<div class="page-content"><div class="history-controls"><label class="lbl" for="history-search">Search recorded doses</label><input class="well" id="history-search" type="search" value="${esc(S.historyQuery)}" placeholder="Compound or recorded dose"><div class="filter-dates"><label>From<input class="well" type="date" id="history-from" value="${esc(S.historyFrom)}"></label><label>To<input class="well" type="date" id="history-to" value="${esc(S.historyTo)}"></label></div><button class="text-action" data-act="clear-history">Clear filters</button></div><div id="history-results"><p class="result-count">${rows.length} recorded dose${rows.length === 1 ? '' : 's'}</p>${rowHTML || '<div class="empty-state"><h2>No recorded doses</h2><p>Try another date or search. Doses you log from Today appear here.</p><button class="btn-ghost" data-act="tab" data-tab="protocol">Go to today</button></div>'}</div></div>`;
 }
 function exportRecords(type) {
@@ -915,10 +1059,10 @@ function render() {
   const focus = active?.id && ['INPUT','SELECT','TEXTAREA'].includes(active.tagName) ? {id:active.id, start:active.selectionStart, end:active.selectionEnd} : null;
   const app = $('#app'), nav = $('#navigation');
   nav.innerHTML = ''; nav.hidden = true;
-  shellHTML();
+  shellHTML(); lightHouse();
   if (!S.token) { app.innerHTML = setupView(); return; }
   if (!S.loaded) {
-    app.innerHTML = `<main class="retry-state" id="main">${S.sync === 'error' ? '<div class="empty-state" role="alert"><h2>Couldn’t connect</h2><p>Your protocol hasn’t loaded. Check your connection, then try again.</p></div><button class="btn-primary" data-act="pull">Try again</button><button class="btn-ghost" data-act="change-code">Use another access code</button>' : '<p class="fine" role="status">Loading your protocol…</p>'}</main>`;
+    app.innerHTML = `<main class="retry-state" id="main">${S.sync === 'error' ? '<div class="empty-state" role="alert"><h2>Couldn’t connect</h2><p>Your protocol hasn’t loaded. Check your connection, then try again.</p></div><button class="btn-primary" data-act="pull">Try again</button><button class="btn-ghost" data-act="change-code">Use another access code</button>' : '<p class="sr-only" role="status">Loading your protocol…</p><div class="skeleton" aria-hidden="true"><i></i><i></i><i></i></div>'}</main>`;
     return;
   }
   if (!VALID_TABS.includes(S.tab)) S.tab = 'protocol';
@@ -987,6 +1131,160 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+/* ════════ film moments ════════ */
+// Two short films, once a day each: the opening shot, and the house lighting up when the last dose is logged. A tap ends either.
+const moment = $('#moment');
+function words(title, sub, on) {
+  if (title != null) { $('.moment-title', moment).textContent = title; $('.moment-sub', moment).textContent = sub; }
+  moment.classList.toggle('on', on);
+}
+async function roll(film, onTime) {
+  if (!window.street?.allowed || window.street.filming) return;
+  moment.hidden = false; words('', '', false);
+  await window.street.film({ ...film, onTime });
+  moment.hidden = true; words('', '', false);
+}
+async function openingShot() {
+  if (!document.documentElement.classList.contains('curtain')) return;
+  let said = false;
+  const shot = roll(window.street.OPENING, (t, closing) => {
+    if (closing) return words(null, null, false);
+    if (S.sync === 'error') return window.street.cut();
+    if (said || t < .45 || !S.loaded) return;
+    const s = dayStats(new Date(), injections()), [hello] = dayEyebrow().split(' · ');
+    said = true; words(s.due && s.done === s.due ? 'All done' : dayHeadline(s.due, s.open.length), hello, true);
+  });
+  window.raiseCurtain?.();
+  await shot;
+}
+const allDoneToday = () => { const s = dayStats(new Date(), injections()); return s.due > 0 && s.done === s.due; };
+function finale(force) {
+  try { // decoration: it can never turn a saved dose into an error
+    const day = new Date().toDateString();
+    if (!window.street?.allowed) return;
+    if (!force) {
+      if (!isToday() || S.role === 'admin' || !allDoneToday() || localStorage.getItem('scott_film_done') === day) return;
+      localStorage.setItem('scott_film_done', day);
+    }
+    const run = streakDays(injections()), still = () => force || allDoneToday(); // an Undo while it plays ends it
+    setTimeout(() => still() && roll(window.street.FINALE, (t, closing) => {
+      if (closing) words(null, null, false);
+      else if (!still()) window.street.cut();
+      else if (t > 4.3) words('All done', run > 1 ? run + ' days in a row' : 'Everything is logged', true);
+    }), 650);
+  } catch {}
+}
+document.addEventListener('street-open', () => { openingShot(); if (/[?&]film=done/.test(location.search)) finale(true); });
+// The tap that skips a film does nothing else. Its click arrives later, when a dose button may already be under the finger.
+let skipped = false;
+const skipFilm = (e) => {
+  const waiting = document.documentElement?.classList.contains('curtain');
+  skipped = false;
+  if (!(waiting || window.street?.filming) || e.target.closest?.('#toast') || e.metaKey || e.ctrlKey || e.altKey) return;
+  skipped = true; window.street?.cut(); if (waiting) window.raiseCurtain?.();
+  e.preventDefault(); e.stopPropagation();
+};
+window.addEventListener('pointerdown', skipFilm, true);
+window.addEventListener('keydown', skipFilm, true);
+window.addEventListener('click', (e) => { if (skipped) { skipped = false; e.preventDefault(); e.stopPropagation(); } }, true);
+
+/* ════════ recording doses ════════ */
+const saving = new Set();  // compounds with a one-tap log on its way
+const undone = new Set();  // logs he took back, so the check after saving never puts them back
+async function recordDoses(entries) {
+  for (const e of entries) {
+    undone.delete(e.id);
+    await api('/log', { log: e });
+    S.data.logs = [{ ...e, by: S.role }, ...S.data.logs.filter(l => l.id !== e.id)];
+  }
+}
+// After a save: read the record back (never from a refresh that started before the save) and post again anything missing.
+async function confirmDoses(entries) {
+  if (pullPending) await pullPending;
+  await pull(true);
+  const lost = entries.filter(e => S.sync === 'ok' && !undone.has(e.id) && !S.data.logs.some(l => l.id === e.id));
+  for (const e of lost) { try { await api('/log', { log: e }); } catch {} }
+  if (lost.length) await pull(true);
+}
+// Taking back a new log removes it; taking back a change restores what was recorded before.
+const undoDoses = (entries, before) => async () => {
+  try {
+    if (before) await api('/log', { log: before });
+    else for (const e of entries) { undone.add(e.id); await api('/log', { deleteId: e.id }); }
+  } catch (e) { toast(e.message); }
+  if (pullPending) await pullPending;
+  await pull(true);
+};
+const blockTime = (c, k) => k === todayKey() ? nowLocal() : `${k}T${{ am: '08', pm: '20', prn: '12' }[blockOf(c)]}:00`;
+// The planned dose, exactly. One id per compound and day, so trying again after a dropped connection cannot record it twice.
+const plannedEntry = (c, k, when) => ({ id: `${k}_${c.id}`, compoundId: c.id, datetime: when || blockTime(c, k), doseMcg: Math.round(c.doseMcg), units: planUnits(c, c.doseMcg) });
+// Scheduled, not logged yet, and unchanged since last time: safe to log without opening each one.
+function readyDoses(block) {
+  const k = dkey(S.viewDate);
+  if (k > todayKey()) return [];
+  return injections().filter(c => dueOn(c, S.viewDate)).map(c => protocolOn(c, S.viewDate)).filter(c => blockOf(c) === block && !logFor(c, k) && !doseCheck(c));
+}
+async function quickLog(c) {
+  const k = dkey(S.viewDate);
+  if (logFor(c, k) || k > todayKey() || doseCheck(c)) return openDose(c);
+  if (saving.has(c.id)) return;
+  saving.add(c.id); render();
+  const entry = plannedEntry(c, k);
+  try {
+    await recordDoses([entry]);
+    flashId = c.id; setTimeout(() => { flashId = null; }, 1600);
+    toast(`✓ ${c.name} · ${fmtAmt(entry.doseMcg, c.unit)}`, undoDoses([entry]));
+    confirmDoses([entry]); finale();
+  } catch (e) { toast(`${c.name} wasn’t saved. ${e.message}`); }
+  saving.delete(c.id); render();
+}
+function timeChips(el, k, initial, onPick) {
+  const chips = (k === todayKey() ? [['Now', nowLocal()]] : []).concat([['Morning', k + 'T08:00'], ['Evening', k + 'T19:00'], ['Bedtime', k + 'T22:00']]);
+  let when = initial;
+  const draw = () => {
+    el.innerHTML = chips.map(([l, v]) => `<button class="chip ${when === v ? 'sel' : ''}" data-t="${v}" aria-pressed="${when === v}">${l}${when === v ? `<span class="mono" style="font-size:11px">${new Date(v).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</span>` : ''}</button>`).join('');
+    el.querySelectorAll('.chip').forEach(b => b.onclick = () => { when = b.dataset.t; draw(); onPick(when); });
+  };
+  draw();
+}
+// Log a whole morning or evening after one look at the list. Anything new or changed is left out, to be opened on its own.
+function openBlock(block) {
+  const k = dkey(S.viewDate), ready = readyDoses(block);
+  if (!ready.length) return;
+  const held = injections().filter(c => dueOn(c, S.viewDate)).map(c => protocolOn(c, S.viewDate)).filter(c => blockOf(c) === block && !logFor(c, k) && doseCheck(c));
+  openSheet(`<div class="sheet-body"><div class="sheet-title">${block === 'pm' ? 'Evening' : 'Morning'} doses</div>
+      <p class="sub">Uncheck anything you didn’t take.</p>
+      <div class="block-list">${ready.map(c => { const u = planUnits(c, c.doseMcg); return `<label><input type="checkbox" value="${esc(c.id)}" checked><span class="bl-box">${I.check('currentColor', 16)}</span><span class="bl-name">${esc(c.name)}</span><span class="bl-amt"><b>${u != null ? u + ' units' : fmtAmt(c.doseMcg, c.unit)}</b>${u != null ? fmtAmt(c.doseMcg, c.unit) : ''}</span></label>`; }).join('')}</div>
+      ${held.length ? `<div class="advice"><span class="t">Open ${held.map(c => esc(c.name)).join(' and ')} separately: ${held.length > 1 ? 'they are' : 'it is'} new or changed.</span></div>` : ''}
+      <div><span class="lbl">Time</span><div class="chiprow" id="times"></div></div></div>
+    <div class="sheet-foot"><button class="btn-ghost" id="b-cancel">Cancel</button><button class="btn-primary" id="b-go" style="flex:1"></button></div>`, (sh) => {
+    sh.setAttribute('aria-label', 'Log several doses');
+    const go = $('#b-go', sh); let boxes = [...sh.querySelectorAll('input[type="checkbox"]')];
+    let when = k === todayKey() ? nowLocal() : k + (block === 'pm' ? 'T19:00' : 'T08:00');
+    timeChips($('#times', sh), k, when, (t) => { when = t; });
+    const count = () => { const n = boxes.filter(b => b.checked).length; go.disabled = !n; go.textContent = n ? `Log ${n} dose${n === 1 ? '' : 's'}` : 'Nothing selected'; };
+    boxes.forEach(b => b.onchange = count); count();
+    $('#b-cancel', sh).onclick = closeSheet;
+    go.onclick = async () => {
+      if (go.disabled) return;
+      go.disabled = true; go.textContent = 'Saving…';
+      const picked = new Set(boxes.filter(b => b.checked).map(b => b.value)), saved = [];
+      const todo = readyDoses(block).filter(c => picked.has(c.id)); // asked again: a refresh may have brought one in
+      try {
+        for (const c of todo) { const e = plannedEntry(c, k, when); await recordDoses([e]); saved.push(e); }
+        closeSheet(); render();
+        if (saved.length) toast(`✓ ${saved.length} dose${saved.length === 1 ? '' : 's'} logged`, undoDoses(saved));
+        if (saved.length) finale();
+      } catch (e) {
+        boxes = boxes.filter(b => { const done = saved.some(s => s.compoundId === b.value); if (done) b.closest('label').remove(); return !done; });
+        render(); count();
+        toast(`${saved.length} of ${todo.length} saved. ${todo[saved.length].name} wasn’t: ${e.message}`);
+      }
+      if (saved.length) confirmDoses(saved);
+    };
+  });
+}
+
 /* ════════ The Draw (dose sheet) ════════ */
 function openDose(c) {
   const k = dkey(S.viewDate);
@@ -1008,32 +1306,26 @@ function openDose(c) {
   const showMg = c.unit !== 'IU' && mcg >= 1000; // single source for display unit AND parse scale
 
   const draw = conc > 0;
+  const last = lastLog(c), check = existing || isPrn ? '' : doseCheck(c), perWeek = ((c.schedule && c.schedule.days) || []).length;
   const html = `
   <div class="sheet-body">
     <div>
       <div style="font-size:22px;line-height:27px;font-weight:700;letter-spacing:-.015em">${esc(c.name)}</div>
       <div style="font-size:13px;color:var(--ink3);margin-top:3px">${esc(c.timing || 'Daily')} · Roman recommends <span class="mono" style="color:var(--ink2)">${fmtAmt(rec, c.unit)}</span></div>
+      ${last ? `<div class="last-dose">Last logged ${esc(new Date(last.datetime).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }))}${last.doseMcg ? ' · ' + (last.units ? last.units + ' units, ' : '') + fmtAmt(last.doseMcg, c.unit) : ''}</div>` : ''}
     </div>
+    ${check && rec > 0 ? `<div class="advice first-look"><span class="t">${esc(check)}. The plan is ${draw ? Math.round(recU * 10) / 10 + ' units, ' : ''}${fmtAmt(rec, c.unit)} each time${perWeek ? `, ${fmtAmt(rec * perWeek, c.unit)} a week` : ''}. Check it before you log.</span></div>` : ''}
     <div class="card" style="border-radius:16px;padding:14px 14px 12px">
       <div class="lbl" style="margin:0 0 6px">${draw ? 'The Draw' : 'Dose'}</div>
-      <div style="display:flex;align-items:baseline;gap:6px">
-        <input class="readout" id="dv" inputmode="decimal" value="${draw ? units.toFixed(1) : (c.unit === 'IU' ? mcg : (showMg ? (mcg/1000) : mcg))}" aria-label="Dose">
-        <span style="font-size:16px;color:var(--ink3)">${draw ? 'units' : (c.unit === 'IU' ? 'IU' : (showMg ? 'mg' : 'mcg'))}</span>
-        <span class="mono" id="conv" style="margin-left:auto;font-size:13px;color:var(--ink2)"></span>
+      <div class="draw-top">
+        <div class="draw-read"><input class="readout" id="dv" inputmode="decimal" value="${draw ? units.toFixed(1) : (c.unit === 'IU' ? mcg : (showMg ? (mcg/1000) : mcg))}" aria-label="Dose">
+        <span class="draw-unit">${draw ? 'units' : (c.unit === 'IU' ? 'IU' : (showMg ? 'mg' : 'mcg'))}</span><span class="mono" id="conv"></span></div>
+        ${draw ? `<button class="step" id="dec" aria-label="Decrease one unit"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+        <button class="step" id="inc" aria-label="Increase one unit"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>` : ''}
       </div>
       ${draw ? `
-      <div style="display:flex;align-items:center;gap:8px;margin-top:12px">
-        <button class="step" id="dec" aria-label="Decrease one unit"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.82)" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
-        <svg id="barrel" viewBox="0 0 266 64" style="flex:1;min-width:0;display:block;touch-action:none;cursor:grab;overflow:visible">
-          <rect x="8" y="10" width="250" height="26" rx="4" fill="rgba(255,255,255,.04)" stroke="rgba(255,255,255,.35)" stroke-width="1.3"/>
-          <rect id="liq" x="9.5" y="11.5" width="0" height="23" fill="rgba(227,200,134,.42)"/>
-          <rect id="men" x="9" y="11.5" width="2" height="23" fill="#e3c886"/>
-          <rect id="plg" x="7" y="6" width="6" height="34" rx="2" fill="#e3c886"/>
-          <g id="ticks"></g><g id="tlbl"></g>
-        </svg>
-        <button class="step" id="inc" aria-label="Increase one unit"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e3c886" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
-      </div>
-      <div class="mono" style="font-size:11px;color:var(--ink3);margin-top:8px">${reconLine(c)} · 10 units = 0.1 mL · snaps &frac12; unit · drag the plunger</div>` : ''}
+      <svg id="barrel" viewBox="0 0 266 56" aria-hidden="true">${glassHTML(48, { L: 48, R: 248, cy: 18, w: 266, h: 37, fluid: fluidOf(c) })}<g id="ticks"></g><g id="tlbl"></g></svg>
+      <div class="draw-note">${reconLine(c)}. Drag the plunger or tap − and +.</div>` : ''}
       ${(c.ingredients || []).length ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08)">
         <div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);margin-bottom:8px">In this shot</div>
         <div id="shotmix" style="display:flex;flex-direction:column;gap:7px"></div></div>` : ''}
@@ -1043,6 +1335,7 @@ function openDose(c) {
       <span class="lbl">Time</span>
       <div class="chiprow" id="times"></div>
     </div>
+    ${c.purpose ? `<details class="why"><summary>What it’s for${I.chev}</summary><p>${esc(c.purpose)}</p>${(c.benefits || []).length ? `<ul>${c.benefits.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}</details>` : ''}
   </div>
   <div class="sheet-foot">
     ${existing ? `<button class="btn-ghost" id="undo" style="color:var(--err)">Remove</button>` : `<button class="btn-ghost" id="cancel">Cancel</button>`}
@@ -1053,23 +1346,17 @@ function openDose(c) {
     const dv = $('#dv', sh), conv = $('#conv', sh), guard = $('#guard', sh), go = $('#go', sh);
     const isTodayView = k === todayKey();
     let when = existing ? existing.datetime : (isTodayView ? nowLocal() : k + 'T08:00');
-    const times = $('#times', sh);
-    const timeChips = (isTodayView ? [['Now', nowLocal()]] : []).concat([['Morning', k + 'T08:00'], ['Evening', k + 'T19:00'], ['Bedtime', k + 'T22:00']]);
-    const renderTimes = () => { times.innerHTML = timeChips.map(([l, v]) =>
-      `<button class="chip ${when === v ? 'sel' : ''}" data-t="${v}">${l}${when === v ? `<span class="mono" style="font-size:10px">${new Date(v).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})}</span>` : ''}</button>`).join('');
-      times.querySelectorAll('.chip').forEach(b => b.onclick = () => { when = b.dataset.t; renderTimes(); });
-    };
-    renderTimes();
+    timeChips($('#times', sh), k, when, (t) => { when = t; });
 
-    const X0 = 8, W = 250;
+    const X0 = 48, W = 200; // where the glass begins and ends in the drawing
     const buildTicks = () => {
       if (!draw) return;
       let t = '', l = '';
       const step = maxU <= 30 ? 1 : maxU <= 60 ? 2 : 5;
       for (let u = 0; u <= maxU; u += step) {
         const x = X0 + (u / maxU) * W, major = u % (step * 5) === 0;
-        t += `<line x1="${x}" y1="40" x2="${x}" y2="${major ? 48 : 44}" stroke="rgba(255,255,255,${major ? '.45' : '.30'})" stroke-width="1"/>`;
-        if (major) l += `<text x="${x}" y="60" fill="rgba(255,255,255,.51)" font-size="11" font-family="JetBrains Mono, ui-monospace, monospace" text-anchor="middle">${u}</text>`;
+        t += `<path class="${major ? 'major' : ''}" d="M${x.toFixed(2)} 9.6v${major ? 7 : 3.6}"/>`;
+        if (major) l += `<text x="${x}" y="46" text-anchor="middle">${u}</text>`;
       }
       $('#ticks', sh).innerHTML = t; $('#tlbl', sh).innerHTML = l;
     };
@@ -1081,10 +1368,10 @@ function openDose(c) {
         mcg = Math.round(units * conc);
         if (!fromInput) dv.value = units.toFixed(1);
         conv.textContent = `${fmtAmt(mcg, c.unit)} · ${mlOf(units)}`;
-        const fill = Math.max(0, Math.min(W - 3, (units / maxU) * (W - 3)));
-        $('#liq', sh).setAttribute('width', fill);
-        $('#men', sh).setAttribute('x', 9.5 + fill - 1);
-        $('#plg', sh).setAttribute('x', Math.min(252, 9.5 + fill - 2));
+        const x = X0 + units / maxU * W;
+        $('#liq', sh).setAttribute('width', x);
+        for (const id of ['#men', '#plg']) $(id, sh).setAttribute('x', x);
+        $('#emp', sh).setAttribute('x', X0 - 40 * W / 166 - x);
       } else {
         conv.textContent = fmtAmt(mcg, c.unit);
         if (!fromInput) dv.value = c.unit === 'IU' ? mcg : (showMg ? mcg / 1000 : mcg);
@@ -1156,23 +1443,14 @@ function openDose(c) {
         go.disabled = false; closeSheet();
         return toast(`Already logged by Roman ${relDay(k)} — ask him to change it.`);
       }
-      const entry = { id: existing ? existing.id : (live ? live.id : uid()), compoundId: c.id, datetime: when, doseMcg: Math.round(mcg), units: draw ? Math.round(units * 10) / 10 : null };
+      const before = live || existing;
+      const entry = { id: before ? before.id : isPrn ? uid() : `${k}_${c.id}`, compoundId: c.id, datetime: when, doseMcg: Math.round(mcg), units: draw ? Math.round(units * 10) / 10 : null };
       try {
-        await api('/log', { log: entry });
-        // instant confirmation: update locally + pop the check, then reconcile in background
-        S.data.logs = [{ ...entry, by: S.role }, ...S.data.logs.filter(l => l.id !== entry.id)];
+        await recordDoses([entry]);
         flashId = c.id; setTimeout(() => { flashId = null; }, 1600);
         closeSheet(); render();
-        // reconcile + self-heal: KV writes from two devices in the same instant can drop one —
-        // if ours vanished from the pulled state, post it once more.
-        pull(true).then(async () => {
-          if (!S.data.logs.some(l => l.id === entry.id)) {
-            try { await api('/log', { log: entry }); await pull(true); } catch (e) {}
-          }
-        });
-        toast(`✓ ${c.name} · ${fmtAmt(entry.doseMcg, c.unit)}`, async () => {
-          try { await api('/log', { deleteId: entry.id }); await pull(true); } catch (e) { toast(e.message); }
-        });
+        toast(`✓ ${c.name} · ${fmtAmt(entry.doseMcg, c.unit)}`, undoDoses([entry], before));
+        confirmDoses([entry]); if (!before) finale();
       } catch (e) { go.disabled = false; toast(e.message); }
     };
   });
@@ -1572,15 +1850,18 @@ document.addEventListener('click', async (e) => {
   else if (act === 'today') { S.viewDate = new Date(); S.pinnedDate = false; render(); }
   else if (act === 'change-code') { S.token = ''; S.role = null; S.loaded = false; localStorage.removeItem('scott_token'); render(); $('#tok')?.focus(); }
   else if (act === 'day') { const [y, m, d] = el.dataset.k.split('-').map(Number); S.viewDate = new Date(y, m - 1, d); S.pinnedDate = dkey(S.viewDate) !== todayKey(); render(); }
-  else if (act === 'weeknav') {
+  else if (act === 'weeknav') { // later weeks can be browsed; logging stays blocked on days ahead
     const d = new Date(S.viewDate); d.setDate(d.getDate() + 7 * Number(el.dataset.dir));
     const sow = (x) => { const s = new Date(x); s.setDate(s.getDate() - s.getDay()); return dkey(s); };
-    const cur = sow(new Date());
-    if (sow(d) > cur) return; // never navigate past the current week
-    S.viewDate = (sow(d) === cur && dkey(d) > todayKey()) ? new Date() : d; // forward into this week lands on today, not a future weekday
+    S.viewDate = sow(d) === sow(new Date()) ? new Date() : d; // coming back to this week lands on today
     S.pinnedDate = dkey(S.viewDate) !== todayKey();
     render();
   }
+  else if (act === 'open-day') { const [y, m, d] = el.dataset.k.split('-').map(Number); S.viewDate = new Date(y, m - 1, d); S.pinnedDate = dkey(S.viewDate) !== todayKey(); S.tab = 'protocol'; render(); window.scrollTo(0, 0); }
+  else if (act === 'skip-yesterday') { try { localStorage.setItem('scott_yesterday_seen', el.dataset.k); } catch {} render(); }
+  else if (act === 'quicklog') { const c = S.data.compounds.find(x => x.id === el.dataset.id); if (c) quickLog(protocolOn(c, S.viewDate)); }
+  else if (act === 'logblock') openBlock(el.dataset.block);
+  else if (act === 'metric') { S.metric = el.dataset.metric; render(); document.querySelector('[data-metric="' + S.metric + '"]')?.focus({ preventScroll: true }); }
   else if (act === 'pull') pull();
   else if (act === 'closesheet') closeSheet();
   else if (act === 'opendose') {

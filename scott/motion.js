@@ -1,3 +1,4 @@
+import { openStreet } from './street.js?v=f29626e7f823';
 // A single persistent video layer. Never downloads for reduced motion or data saving.
 export function startMotion({ video, button, doc = document, win = window, nav = navigator, storage = localStorage }) {
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)');
@@ -59,5 +60,12 @@ export function startMotion({ video, button, doc = document, win = window, nav =
 
 if (typeof document !== 'undefined') {
   const video = document.getElementById('ambient-video'), button = document.getElementById('motion-toggle');
-  if (video && button) startMotion({ video, button });
+  const canvas = document.getElementById('street-canvas'), saving = navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType || '');
+  const opened = canvas && !saving ? await openStreet({ canvas, frame: canvas.parentElement }).catch(() => null) : null;
+  if (opened) { // the live street: the same play, pause and data rules as the film it replaces
+    window.street = opened.street;
+    opened.street.lit = Number(document.getElementById('house')?.dataset.lit || 0);
+    document.dispatchEvent(new Event('street-open'));
+  } else window.raiseCurtain?.(); // no opening shot on this device: straight to the doses
+  if (video && button) startMotion({ video: opened?.stage || video, button });
 }

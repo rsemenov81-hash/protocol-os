@@ -207,6 +207,25 @@ and original PDFs belong only in authenticated storage, never in this public rep
 Validation: Scott Chromium/WebKit regression tests, cinematic autoplay/pause,
 offscreen/reduced-motion/data-saving tests, and date-history/reminder tests.
 
+### Daily checklist (December 2026)
+
+Frontend only: no worker, schedule, reminder or data change. `daily.css` is the last stylesheet;
+deploy it with `index.html`. To roll back, revert the commit (the markup and the stylesheet go together).
+
+- **Today** is one row per dose. The headline is the status, and the week strip draws a ring per day.
+- **One tap** records the planned dose, only when the dose and the draw are within 10% of the last one
+  logged. A first dose, a changed dose or draw, or a last log without a draw opens the full sheet
+  (`doseCheck`). **Log all** lists the block first and leaves those doses out.
+- A scheduled dose's log id is `<date>_<compound id>`, so a retry or a second device updates the same
+  record instead of adding another. As-needed doses keep a random id.
+- Undo removes a new log. Undo of a changed dose restores the earlier record.
+- The house windows are an SVG over the scene in the film's own 1920×1080 coordinates
+  (`HOUSE_WINDOWS`). The film's camera is still; a new film needs new coordinates. The film must stay
+  centred (`object-position: center`), because that is the only framing the overlay can match.
+- **Progress** counts a past day only for items already in use by then (a start date or an earlier log).
+
+Validation: `npm test`, `npm run e2e:scott`, `npm run e2e:scott-cinematic`.
+
 ## Durable Object for the record (December 15, 2026)
 
 The worker's record (`state`) now lives in one Durable Object, `StateStore`, bound as `STATE`.
@@ -230,3 +249,16 @@ new_sqlite_classes = ["StateStore"]
 On its first request the object copies the record from KV; after every change it writes a copy
 back to KV `state`, so rolling back to an older worker version still finds current data.
 `document:*`, `vapid`, `subs` and reminder markers stay in KV.
+
+## The live street and the two short films (December 2026)
+
+Front end only: no change to the worker, reminders, schedule, doses or stored records.
+
+- `street.js` draws the picture at the top of the page live, from one still photograph, a depth map (`assets/street-map.webp`) and eleven window outlines. It runs under the same rules as the old film (`motion.js`): nothing moves with Reduce Motion, data saving, the pause button, a hidden tab or when scrolled away. With data saving it is not downloaded at all. A device without WebGL2 (the browser's 3D drawing) plays the earlier film loop.
+- December to February uses `assets/street-winter.webp` with snow; the rest of the year uses the autumn photograph with drifting leaves. The light follows the real height of the sun over Washington, DC, worked out on the device.
+- `WINDOWS` in `street.js` and `HOUSE_WINDOWS` in `index.html` must stay identical; a test checks this.
+- **Opening** (about 4 seconds): first visit of the day only. Skipped when the app is opened from a reminder link.
+- **Finale** (about 8 seconds): once a day, when the last dose due today is logged. Never in admin view. The Undo message stays usable on top; Undo ends the film.
+- Any tap or key ends a film, and that tap is swallowed so it cannot press a dose button underneath. `tests/scott-street.test.mjs` and `npm run e2e:scott-cinematic` guard this.
+- To watch the finale without logging anything, open `scott/?film=done`.
+- The syringes (`assets/syringe-*.webp`) are Blender renders: plunger, empty glass, and full glass in three colours. The page cuts them at the exact draw, so the picture is never approximate. The liquid colour is decorative and is guessed from the name.
