@@ -207,6 +207,25 @@ and original PDFs belong only in authenticated storage, never in this public rep
 Validation: Scott Chromium/WebKit regression tests, cinematic autoplay/pause,
 offscreen/reduced-motion/data-saving tests, and date-history/reminder tests.
 
+### Daily checklist (December 2026)
+
+Frontend only: no worker, schedule, reminder or data change. `daily.css` is the last stylesheet;
+deploy it with `index.html`. To roll back, revert the commit (the markup and the stylesheet go together).
+
+- **Today** is one row per dose. The headline is the status, and the week strip draws a ring per day.
+- **One tap** records the planned dose, only when the dose and the draw are within 10% of the last one
+  logged. A first dose, a changed dose or draw, or a last log without a draw opens the full sheet
+  (`doseCheck`). **Log all** lists the block first and leaves those doses out.
+- A scheduled dose's log id is `<date>_<compound id>`, so a retry or a second device updates the same
+  record instead of adding another. As-needed doses keep a random id.
+- Undo removes a new log. Undo of a changed dose restores the earlier record.
+- The house windows are an SVG over the scene in the film's own 1920×1080 coordinates
+  (`HOUSE_WINDOWS`). The film's camera is still; a new film needs new coordinates. The film must stay
+  centred (`object-position: center`), because that is the only framing the overlay can match.
+- **Progress** counts a past day only for items already in use by then (a start date or an earlier log).
+
+Validation: `npm test`, `npm run e2e:scott`, `npm run e2e:scott-cinematic`.
+
 ## Durable Object for the record (December 15, 2026)
 
 The worker's record (`state`) now lives in one Durable Object, `StateStore`, bound as `STATE`.
