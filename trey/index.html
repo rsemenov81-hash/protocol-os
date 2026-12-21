@@ -255,6 +255,15 @@ const fmtAmt = (n, unit) => unit === 'IU' ? (n == null || isNaN(n) ? '—' : Num
 const unitLabel = (c) => (c && c.unit === 'IU') ? 'IU' : 'mcg';
 // effective per-unit concentration: stored number, or derived from reconstitution (vial + BAC)
 const mlOf = (u) => (u / 100).toFixed(3).replace(/0+$/, '').replace(/\.$/, '') + ' mL';
+// Current vials (Dec 2026): doses and timing come from the record unchanged; only the reconstitution is fixed here.
+const VIALS = [
+  { match: /retatrutide/i, unit: 'mcg', vialAmount: 60, bacMl: 2, mcgPerUnit: 300 },  // 60 mg in 2 mL = 300 mcg/unit
+  { match: /\bhcg\b/i, unit: 'IU', vialAmount: 10000, bacMl: 2, mcgPerUnit: 50 },     // 10,000 IU in 2 mL = 50 IU/unit
+];
+const withVials = (list) => (list || []).map(c => {
+  const v = !c.preloaded && c.kind !== 'supp' && VIALS.find(x => x.match.test(c.name || ''));
+  return v ? { ...c, unit: v.unit, vialAmount: v.vialAmount, bacMl: v.bacMl, mcgPerUnit: v.mcgPerUnit } : c;
+});
 const concOf = (c) => {
   if (c.vialAmount > 0 && c.bacMl > 0) return c.unit === 'IU' ? c.vialAmount / (c.bacMl * 100) : (c.vialAmount * 1000) / (c.bacMl * 100);
   return Number(c.mcgPerUnit) || 0;
@@ -310,7 +319,7 @@ async function pullState(silent) {
   try {
     const d = await api('/state');
     S.role = d.role;
-    S.data = { compounds: d.compounds||[], logs: d.logs||[], labs: d.labs||[], scans: d.scans||[], stacks: d.stacks||[], library: d.library||[], faq: d.faq||[], announcements: d.announcements||[], _rev: d._rev||0 };
+    S.data = { compounds: withVials(d.compounds), logs: d.logs||[], labs: d.labs||[], scans: d.scans||[], stacks: d.stacks||[], library: d.library||[], faq: d.faq||[], announcements: d.announcements||[], _rev: d._rev||0 };
     Object.keys(LIB).forEach(k => delete LIB[k]);
     Object.assign(LIB, Object.fromEntries(S.data.compounds.map(c => [c.name, c])));
     S.sync = 'ok'; S.loaded = true;
@@ -1580,7 +1589,7 @@ document.addEventListener('click', async (e) => {
       const d = await api('/state');
       localStorage.setItem('trey_token', tok);
       S.role = d.role;
-      S.data = { compounds: d.compounds||[], logs: d.logs||[], labs: d.labs||[], scans: d.scans||[], stacks: d.stacks||[], library: d.library||[], faq: d.faq||[], announcements: d.announcements||[], _rev: d._rev||0 };
+      S.data = { compounds: withVials(d.compounds), logs: d.logs||[], labs: d.labs||[], scans: d.scans||[], stacks: d.stacks||[], library: d.library||[], faq: d.faq||[], announcements: d.announcements||[], _rev: d._rev||0 };
     Object.keys(LIB).forEach(k => delete LIB[k]);
     Object.assign(LIB, Object.fromEntries(S.data.compounds.map(c => [c.name, c])));
       S.loaded = true; S.sync = 'ok';
