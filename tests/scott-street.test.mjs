@@ -113,3 +113,10 @@ test('the drawn liquid ends exactly at the dose on every barrel size', () => {
     assert.match(svg, new RegExp(`x="206.0"[^>]*>${cap}<`), 'the last number is the barrel size');
   }
 });
+
+test('an oil is drawn gold, a water-based mix clear', () => {
+  const a = page(), fluid = name => a.run(`fluidOf({name:${JSON.stringify(name)}})`);
+  for (const oil of ['Testosterone Cypionate', 'Nandrolone Decanoate', 'Masteron', 'Primobolan Enanthate', 'Deca']) assert.equal(fluid(oil), 'oil', oil);
+  for (const water of ['HCG', 'BPC-157', 'Tesamorelin']) assert.equal(fluid(water), 'water', water);
+  assert.equal(fluid('KLOW'), 'copper');
+});

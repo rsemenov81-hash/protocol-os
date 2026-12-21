@@ -616,7 +616,7 @@ function lightHouse() {
 
 // The syringe is a ray-traced render in three layers (plunger, empty glass, full glass), cut at the exact draw.
 // In the renders the scale runs from 40 to 206 of 240; it is stretched so those two marks land on L and R.
-const fluidOf = (c) => { const t = c ? c.name + ' ' + (c.category || '') : ''; return /cypionate|enanthate|propionate|decanoate|\boil\b/i.test(t) ? 'oil' : /klow|glow|ghk|copper/i.test(t) ? 'copper' : 'water'; };
+const fluidOf = (c) => { const t = c ? c.name + ' ' + (c.category || '') : ''; return /testosterone|nandrolone|deca\b|masteron|drostanolone|primobolan|methenolone|cypionate|enanthate|propionate|decanoate|\boil\b/i.test(t) ? 'oil' : /klow|glow|ghk|copper/i.test(t) ? 'copper' : 'water'; };
 function glassHTML(x, { L, R, cy, w, h, fluid }) {
   const k = (R - L) / 166, pic = (name, dx, id = '') => `<image ${id} href="assets/syringe-${name}.webp" x="${dx.toFixed(2)}" y="${(cy - 15 * k).toFixed(2)}" width="${(240 * k).toFixed(2)}" height="${(30 * k).toFixed(2)}"/>`;
   return `<svg id="plg" x="${x}" width="${w}" height="${h}">${pic('plunger', 0)}</svg><svg id="men" x="${x}" width="${w}" height="${h}">${pic('glass', L - 40 * k - x, 'id="emp"')}</svg><svg id="liq" width="${x}" height="${h}">${pic(fluid, L - 40 * k)}</svg>`;
