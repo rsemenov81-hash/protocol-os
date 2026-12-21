@@ -149,6 +149,11 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .advice{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;border-radius:12px;padding:6px 8px 6px 12px;
   background:rgba(247,140,58,.10);border:1px solid rgba(247,140,58,.3)}
 .advice.err{background:rgba(255,107,107,.10);border-color:rgba(255,107,107,.35)}
+.calc-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:13px;color:var(--ink2)}
+.calc-row strong{font-size:15px;color:var(--ink);text-align:right}
+.syringe-panel{margin:4px 0 0;padding:10px 10px 8px;border-radius:14px;background:linear-gradient(180deg,#fbfcfd,#e9eef2);}
+.syringe-panel .syringe{display:block;width:100%;height:auto}
+.syringe-panel figcaption{margin-top:6px;font-size:12px;line-height:1.4;color:#3a4652}
 .advice .t{font-size:12px;font-weight:600;color:var(--warn)}
 .advice.err .t{color:var(--err)}
 .chiprow{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
@@ -228,7 +233,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 const API = 'https://sean-protocol.rsemenov81.workers.dev';
 // which kind of item each checklist tab lists (compounds without a kind are the injections)
 const TAB_KIND = { protocol: 'inject', meds: 'med' };
-const VALID_TABS = ['protocol','supps','meds','library','labs','progress','more','history'];
+const VALID_TABS = ['protocol','supps','meds','library','labs','progress','more','history','calc'];
 const S = {
   token: localStorage.getItem('sean_token') || '',
   role: null,
@@ -361,7 +366,7 @@ async function pullState(silent) {
   try {
     const d = await api('/state');
     S.role = d.role;
-    S.data = { compounds: d.compounds||[], logs: d.logs||[], labs: d.labs||[], scans: d.scans||[], stacks: d.stacks||[], _rev: d._rev||0 };
+    S.data = { compounds: withDailyKlow(d.compounds), logs: d.logs||[], labs: d.labs||[], scans: d.scans||[], stacks: d.stacks||[], _rev: d._rev||0 };
     S.sync = 'ok'; S.loaded = true;
     setTimeout(maybeImport);
   } catch (e) {
@@ -388,6 +393,15 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 let flashId = null; // card that just logged — plays the check pop once
 
 /* ════════ schedule logic ════════ */
+// KLOW goes to every day from Dec 21, 2026. Days before keep the directions they had, so past weeks don't turn into missed doses.
+const DAILY_FROM = { match: /\bklow\b/i, from: '2026-12-21', through: '2026-12-20' };
+const withDailyKlow = (list) => (list || []).map(c => {
+  const days = c.schedule && c.schedule.days;
+  if (!DAILY_FROM.match.test(c.name || '') || !Array.isArray(days) || days.length === 7) return c;
+  const history = [...(Array.isArray(c.scheduleHistory) ? c.scheduleHistory : [])];
+  if (!history.some(h => h && h.through === DAILY_FROM.through)) { const snapshot = { ...c }; delete snapshot.scheduleHistory; history.push({ through: DAILY_FROM.through, protocol: snapshot }); }
+  return { ...c, schedule: { ...c.schedule, days: [0, 1, 2, 3, 4, 5, 6] }, scheduleHistory: history };
+});
 // Earlier schedules remain attached to the same compound, so old days and logs
 // use the directions in effect then. Dates are inclusive local calendar dates.
 function protocolOn(c, date) {
@@ -448,6 +462,7 @@ const I = {
     protocol: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4M8 14.5l2 2 4-4"/></svg>',
     library: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
     labs: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.7C12 2.7 6.5 8.8 6.5 12.8a5.5 5.5 0 0 0 11 0C17.5 8.8 12 2.7 12 2.7z"/></svg>',
+    calc: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 6h8M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 19h.01M12 19h4"/></svg>',
     progress: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 7-7"/><path d="M15 8h6v6"/></svg>',
   },
 };
@@ -487,7 +502,7 @@ const chartCard = (title, sub, svg) => svg ? `<div class="card" style="padding:1
 
 /* ════════ views ════════ */
 function headerHTML(title, subHTML) {
-  const back = ['meds','library','history'].includes(S.tab) ? '<button class="back-link" data-act="tab" data-tab="more">← More</button>' : '';
+  const back = ['meds','library','history','calc'].includes(S.tab) ? '<button class="back-link" data-act="tab" data-tab="more">← More</button>' : '';
   return `<section class="page-head page-${S.tab}">${back}<div class="page-heading"><div><p class="eyebrow">${esc((TAB_KIND[S.tab] ? S.viewDate : new Date()).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}))}</p><h1 class="big-title" id="main" tabindex="-1">${esc(title)}</h1></div>${TAB_KIND[S.tab] && tabItems().length ? ringHTML() : ''}</div>${S.tab === 'protocol' ? '<p class="page-intro">A little intention. Every day.</p>' : ''}${subHTML || ''}</section>`;
 }
 function shellHTML() {
@@ -885,7 +900,7 @@ function setupView() {
 
 function tabbarHTML() {
   const T = [['protocol','Today'],['supps','Stacks'],['labs','Labs'],['progress','Progress'],['more','More']];
-  const active = ['meds','library','history'].includes(S.tab) ? 'more' : S.tab;
+  const active = ['meds','library','history','calc'].includes(S.tab) ? 'more' : S.tab;
   const more = '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
   return `<nav class="tabbar" role="tablist" aria-label="Protocol sections">${T.map(([id,l]) => `<button class="tab ${active === id ? 'on' : ''}" role="tab" aria-selected="${active === id}" data-act="tab" data-tab="${id}">${I.tabs[id] || more}<span>${l}</span></button>`).join('')}</nav>`;
 }
@@ -896,9 +911,83 @@ function nextRoutineHTML() {
   if (!next || !isToday()) return '';
   return `<button class="next-routine" data-act="open-stack" data-stack="${esc(next.id)}"><span class="routine-icon" aria-hidden="true">${next.id === 'am' ? '☀' : '☾'}</span><span><span class="routine-kicker">${next.dayOffset ? 'Tomorrow’s routine' : 'Next routine'}</span><strong>${esc(next.name)}</strong></span><span class="routine-time">${esc(clockOf(next.time))}<span>View stack ${I.chev}</span></span></button>`;
 }
+/* ── reconstitution calculator: vial + bacteriostatic water + dose → strength and syringe units (100 units = 1 mL) ── */
+const CALC = { from: '', unit: 'mg', vial: '', bac: '', dose: '', doseUnit: 'mcg' };
+const calcSources = () => S.data.compounds.filter(c => c.active !== false && c.kind !== 'supp' && !c.stack && !c.preloaded && c.vialAmount > 0 && c.bacMl > 0);
+const calcNum = (n, d) => Number(n).toLocaleString(undefined, { maximumFractionDigits: d });
+// a clear insulin syringe, sized to the dose (30, 50 or 100 units), plunger pulled back to the draw line
+function syringeSVG(units) {
+  const cap = units <= 30 ? 30 : units <= 50 ? 50 : 100, u = Math.min(units, cap);
+  const S0 = 100, SL = 260, X1 = S0 + SL, k = SL / cap, xf = S0 + u * k;
+  const minor = cap === 100 ? 2 : 1, major = cap === 100 ? 10 : 5;
+  let ticks = '';
+  for (let i = 0; i <= cap; i += minor) {
+    const x = (S0 + i * k).toFixed(2), big = i % major === 0;
+    ticks += `<line x1="${x}" y1="42" x2="${x}" y2="${big ? 62 : 52}" stroke="#15191e" stroke-width="${big ? 1.6 : 1}"/>`;
+    if (big && i > 0) ticks += `<text x="${x}" y="80" text-anchor="middle" font-size="14" font-weight="600" fill="#15191e" stroke="#fff" stroke-width="3" paint-order="stroke" font-family="-apple-system,Helvetica,Arial,sans-serif">${i}</text>`;
+  }
+  const rodEnd = xf + 16 + SL + 24, W = Math.ceil(Math.max(X1 + 44, rodEnd + 16));   // frame fits this pull, so small doses draw larger
+  return `<div role="img" aria-label="${cap}-unit insulin syringe filled to ${calcNum(units, 1)} units"><svg class="syringe" viewBox="0 0 ${W} 140" aria-hidden="true">
+    <defs>
+      <linearGradient id="sy-barrel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".45" stop-color="#e8edf2" stop-opacity=".55"/><stop offset="1" stop-color="#cfd8e0" stop-opacity=".8"/></linearGradient>
+      <linearGradient id="sy-steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef1f4"/><stop offset=".5" stop-color="#9aa3ad"/><stop offset="1" stop-color="#5d666f"/></linearGradient>
+      <linearGradient id="sy-liquid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfe8fb" stop-opacity=".75"/><stop offset="1" stop-color="#8cc3ec" stop-opacity=".8"/></linearGradient>
+      <linearGradient id="sy-rubber" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a4f55"/><stop offset=".5" stop-color="#1b1e22"/><stop offset="1" stop-color="#0d0f11"/></linearGradient>
+    </defs>
+    <path d="M8 68 L20 66.4 H80 V69.6 H20 Z" fill="url(#sy-steel)"/>
+    <rect x="78" y="58" width="20" height="20" rx="3" fill="#f39a3d" stroke="#c96f17"/>
+    <rect x="${(xf + 16).toFixed(2)}" y="60" width="${(rodEnd - xf - 16).toFixed(2)}" height="16" fill="#f7f9fb" stroke="#aeb8c2"/>
+    <line x1="${(xf + 16).toFixed(2)}" y1="68" x2="${rodEnd.toFixed(2)}" y2="68" stroke="#c8d0d8"/>
+    <rect x="${rodEnd.toFixed(2)}" y="30" width="10" height="76" rx="3" fill="#f2f5f8" stroke="#aeb8c2"/>
+    <rect x="96" y="40" width="${X1 + 20 - 96}" height="56" rx="7" fill="url(#sy-barrel)" stroke="#8c99a6" stroke-width="1.5"/>
+    ${u > 0 ? `<rect x="98" y="43" width="${(xf - 98).toFixed(2)}" height="50" fill="url(#sy-liquid)"/>` : ''}
+    <rect x="${xf.toFixed(2)}" y="42" width="16" height="52" rx="3" fill="url(#sy-rubber)"/>
+    <line x1="${(xf + 5).toFixed(2)}" y1="43" x2="${(xf + 5).toFixed(2)}" y2="93" stroke="#555b62" stroke-width="1.2"/>
+    <line x1="${(xf + 11).toFixed(2)}" y1="43" x2="${(xf + 11).toFixed(2)}" y2="93" stroke="#555b62" stroke-width="1.2"/>
+    ${ticks}
+    <rect x="98" y="45" width="${X1 + 16 - 98}" height="6" rx="3" fill="#fff" opacity=".55"/>
+    <rect x="${X1 + 20}" y="22" width="10" height="92" rx="3" fill="#eef2f5" stroke="#9aa6b2"/>
+    <line x1="${xf.toFixed(2)}" y1="30" x2="${xf.toFixed(2)}" y2="108" stroke="#d6336c" stroke-width="2" stroke-dasharray="4 3"/>
+    <path d="M${xf.toFixed(2)} 112 l-6 10 h12 z" fill="#d6336c"/>
+    <text x="${xf.toFixed(2)}" y="136" text-anchor="middle" font-size="14" font-weight="700" fill="#d6336c" font-family="-apple-system,Helvetica,Arial,sans-serif">${calcNum(units, 1)}</text>
+  </svg></div>`;
+}
+function calcOutHTML() {
+  const vial = parseFloat(CALC.vial), bac = parseFloat(CALC.bac), iu = CALC.unit === 'IU';
+  const dose = parseFloat(CALC.dose) * (CALC.doseUnit === 'mg' ? 1000 : 1);   // IU or mcg
+  if (!(vial > 0) || !(bac > 0)) return '<p class="fine">Enter the vial amount and the water you add to see the strength.</p>';
+  const perMl = iu ? vial / bac : vial * 1000 / bac, perUnit = perMl / 100;   // IU or mcg
+  const strength = iu ? `${calcNum(perMl, 2)} IU/mL · ${calcNum(perUnit, 2)} IU per unit` : `${calcNum(perMl / 1000, 3)} mg/mL · ${calcNum(perUnit, 2)} mcg per unit`;
+  let draw = '<p class="fine">Enter a dose to see how much to draw.</p>';
+  if (dose > 0) {
+    const units = dose / perUnit, doses = vial * (iu ? 1 : 1000) / dose;
+    const cap = units <= 30 ? 30 : units <= 50 ? 50 : 100;
+    const warn = units > 100 ? 'More than one 1 mL syringe. Add more water or split the dose.' : units < 2 ? 'Under 2 units is hard to measure. Less water makes it easier.' : '';
+    draw = `<div class="calc-row"><span>Draw</span><strong class="mono">${calcNum(units, 1)} units · ${mlOf(units)}</strong></div>
+      <div class="calc-row"><span>Doses per vial</span><strong class="mono">${calcNum(Math.floor(doses * 10) / 10, 1)}</strong></div>
+      ${warn ? `<div class="advice"><span class="t">${warn}</span></div>` : ''}
+      <figure class="syringe-panel">${syringeSVG(units)}<figcaption>${cap}-unit (${cap / 100} mL) insulin syringe. Pull back until the front edge of the black plunger tip lines up with ${calcNum(Math.min(units, cap), 1)}.</figcaption></figure>`;
+  }
+  return `<div class="calc-row"><span>Strength</span><strong class="mono">${strength}</strong></div>${draw}<p class="fine">Units are insulin-syringe units: 100 units = 1 mL.</p>`;
+}
+function calcView() {
+  const opts = calcSources().map(c => `<option value="${esc(c.id)}" ${CALC.from === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+  const iu = CALC.unit === 'IU', du = CALC.doseUnit;
+  return headerHTML('Reconstitution calculator', '<p class="page-intro">Work out the strength of a vial and how many units to draw.</p>') + `<div class="page-content"><div class="card calc-card" style="padding:16px;display:flex;flex-direction:column;gap:12px">
+    ${opts ? `<div><label class="lbl" for="calc-from">Start from a compound</label><select class="well" id="calc-from"><option value="">Enter my own numbers</option>${opts}</select></div>` : ''}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div><label class="lbl" for="calc-vial">Vial amount</label><input class="well mono" id="calc-vial" inputmode="decimal" value="${esc(CALC.vial)}" placeholder="${iu ? '10000' : '10'}"></div>
+      <div><label class="lbl" for="calc-unit">Vial unit</label><select class="well" id="calc-unit"><option value="mg" ${iu ? '' : 'selected'}>mg</option><option value="IU" ${iu ? 'selected' : ''}>IU</option></select></div>
+      <div><label class="lbl" for="calc-dose">Dose</label><input class="well mono" id="calc-dose" inputmode="decimal" value="${esc(CALC.dose)}" placeholder="${du === 'IU' ? '500' : du === 'mg' ? '2' : '250'}"></div>
+      <div><label class="lbl" for="calc-dunit">Dose unit</label><select class="well" id="calc-dunit">${['IU', 'mg', 'mcg'].map(x => `<option value="${x}" ${du === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div style="grid-column:1/-1"><label class="lbl" for="calc-bac">Water added (mL)</label><input class="well mono" id="calc-bac" inputmode="decimal" value="${esc(CALC.bac)}" placeholder="2"></div>
+    </div>
+    <div id="calc-out" aria-live="polite" style="display:flex;flex-direction:column;gap:8px">${calcOutHTML()}</div>
+  </div></div>`;
+}
 function moreView() {
   const row = (tab,title,sub) => `<button class="menu-row" data-act="tab" data-tab="${tab}"><span>${I.tabs[tab] || I.tabs.protocol}</span><span><strong>${title}</strong><small>${sub}</small></span>${I.chev}</button>`;
-  return headerHTML('Your health, together', '<p class="page-intro">Your history, resources and preferences.</p>') + `<div class="page-content"><section class="menu-group">${row('history','Dose history','Find and review recorded doses')}${row('meds','Medications','Medicines in your routines and protocol')}${row('library','Protocol library','Details about your current compounds')}<button class="menu-row" data-act="reminders"><span>${I.bell}</span><span><strong>Reminders</strong><small>Times, notifications and device settings</small></span>${I.chev}</button></section><section class="export-panel"><h2>Take your records with you</h2><p>Download a spreadsheet for your own records or next appointment. Files stay on your device until you choose to share them.</p><div class="export-grid">${[['protocol','Protocol'],['history','Dose history'],['labs','Lab results'],['scans','InBody scans']].map(([type,label])=>`<button class="btn-ghost" data-act="export-csv" data-type="${type}">${label}<span aria-hidden="true">↓</span></button>`).join('')}</div></section><div class="account-note"><span>Signed in as ${S.role === 'admin' ? 'Roman · administrator' : 'Sean'}</span><button data-act="change-code">Sign out</button></div></div>`;
+  return headerHTML('Your health, together', '<p class="page-intro">Your history, resources and preferences.</p>') + `<div class="page-content"><section class="menu-group">${row('history','Dose history','Find and review recorded doses')}${row('meds','Medications','Medicines in your routines and protocol')}${row('library','Protocol library','Details about your current compounds')}${row('calc','Reconstitution calculator','Vial, water and dose → units to draw')}<button class="menu-row" data-act="reminders"><span>${I.bell}</span><span><strong>Reminders</strong><small>Times, notifications and device settings</small></span>${I.chev}</button></section><section class="export-panel"><h2>Take your records with you</h2><p>Download a spreadsheet for your own records or next appointment. Files stay on your device until you choose to share them.</p><div class="export-grid">${[['protocol','Protocol'],['history','Dose history'],['labs','Lab results'],['scans','InBody scans']].map(([type,label])=>`<button class="btn-ghost" data-act="export-csv" data-type="${type}">${label}<span aria-hidden="true">↓</span></button>`).join('')}</div></section><div class="account-note"><span>Signed in as ${S.role === 'admin' ? 'Roman · administrator' : 'Sean'}</span><button data-act="change-code">Sign out</button></div></div>`;
 }
 function historyView() {
   const rows = window.SeanInsights?.activityRows(S.data,{query:S.historyQuery,from:S.historyFrom,to:S.historyTo}) || [];
@@ -924,7 +1013,7 @@ function render() {
     return;
   }
   if (!VALID_TABS.includes(S.tab)) S.tab = 'protocol';
-  const v = { protocol: protocolView, supps: stacksView, meds: () => pillsView('med'), library: libraryView, labs: labsView, progress: progressView, more: moreView, history: historyView }[S.tab];
+  const v = { protocol: protocolView, supps: stacksView, meds: () => pillsView('med'), library: libraryView, labs: labsView, progress: progressView, more: moreView, history: historyView, calc: calcView }[S.tab];
   app.innerHTML = (S.sync === 'error' ? '<div class="connection-notice" role="status"><span>Couldn’t refresh. Showing the last loaded records.</span><button class="btn-ghost" data-act="pull">Retry</button></div>' : '') + v(); nav.innerHTML = tabbarHTML(); nav.hidden = false;
   if (focus) { const field = $('#'+focus.id); if (field && field !== active) { field.focus({preventScroll:true}); if (typeof focus.start === 'number') { try { field.setSelectionRange(focus.start,focus.end); } catch {} } } }
 }
@@ -1610,7 +1699,7 @@ document.addEventListener('click', async (e) => {
       const d = await api('/state');
       localStorage.setItem('sean_token', tok);
       S.role = d.role;
-      S.data = { compounds: d.compounds||[], logs: d.logs||[], labs: d.labs||[], scans: d.scans||[], stacks: d.stacks||[], _rev: d._rev||0 };
+      S.data = { compounds: withDailyKlow(d.compounds), logs: d.logs||[], labs: d.labs||[], scans: d.scans||[], stacks: d.stacks||[], _rev: d._rev||0 };
       S.loaded = true; S.sync = 'ok';
       render();
       toast(d.role === 'admin' ? 'Connected as Roman (admin)' : 'Connected as Sean');
@@ -1633,6 +1722,24 @@ document.addEventListener('change', e => {
   if (e.target.id === 'history-from' || e.target.id === 'history-to') { S[e.target.id === 'history-from' ? 'historyFrom' : 'historyTo'] = e.target.value; render(); $('#'+e.target.id)?.focus(); }
   if (e.target.id === 'scan-baseline') { S.compareId = e.target.value; render(); $('#scan-baseline')?.focus(); }
   if (e.target.id === 'scan-date') { S.scanId = e.target.value; render(); $('#scan-date')?.focus(); }
+  if (e.target.id === 'calc-from') {
+    const c = calcSources().find(x => x.id === e.target.value); CALC.from = e.target.value;
+    if (c) { const iu = c.unit === 'IU', d = Number(c.doseMcg) || 0, asMg = !iu && d >= 1000;
+      Object.assign(CALC, { unit: iu ? 'IU' : 'mg', vial: String(c.vialAmount), bac: String(c.bacMl), doseUnit: iu ? 'IU' : asMg ? 'mg' : 'mcg', dose: d ? String(asMg ? d / 1000 : d) : '' }); }
+    render(); $('#calc-from')?.focus();
+  }
+  if (e.target.id === 'calc-unit') {   // the dose unit follows the vial: IU with IU, mg/mcg with mg
+    CALC.unit = e.target.value === 'IU' ? 'IU' : 'mg'; CALC.from = '';
+    if ((CALC.unit === 'IU') !== (CALC.doseUnit === 'IU')) { CALC.doseUnit = CALC.unit === 'IU' ? 'IU' : 'mcg'; CALC.dose = ''; }
+    render(); $('#calc-unit')?.focus();
+  }
+  if (e.target.id === 'calc-dunit') {
+    const was = CALC.doseUnit, now = ['IU', 'mg', 'mcg'].includes(e.target.value) ? e.target.value : 'mcg', d = parseFloat(CALC.dose);
+    CALC.doseUnit = now; CALC.from = '';
+    if ((now === 'IU') !== (was === 'IU')) { CALC.unit = now === 'IU' ? 'IU' : 'mg'; CALC.dose = ''; }   // IU dose needs an IU vial, and vice versa
+    else if (Number.isFinite(d) && was !== now) CALC.dose = String(Number((was === 'mg' ? d * 1000 : d / 1000).toFixed(6)));   // mg ⇄ mcg keeps the amount
+    render(); $('#calc-dunit')?.focus();
+  }
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'history-search') {
@@ -1641,6 +1748,11 @@ document.addEventListener('input', e => {
     $('#history-results').innerHTML = fragment.content.querySelector('#history-results').innerHTML;
   }
   if (e.target.id === 'lab-search') { S.labQuery = e.target.value; updateLabResults(); }
+  if (['calc-vial', 'calc-bac', 'calc-dose'].includes(e.target.id)) {
+    CALC[e.target.id.slice(5)] = e.target.value; CALC.from = '';
+    if ($('#calc-from')) $('#calc-from').value = '';
+    $('#calc-out').innerHTML = calcOutHTML();
+  }
 });
 
 /* ════════ boot ════════ */
