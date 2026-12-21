@@ -209,12 +209,25 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 <link rel="stylesheet" href="refinement.css?v=4b1e4d2cff86">
 <link rel="stylesheet" href="autumn.css?v=a2152dbdff6e">
 <link rel="stylesheet" href="cinematic.css?v=0af0003ca600">
-<link rel="stylesheet" href="daily.css?v=6f32b3c88543">
+<link rel="stylesheet" href="daily.css?v=7c3e80c8e0ff">
 </head>
 <body>
 <header id="shellbar" class="app-shell"><button class="brand" data-act="tab" data-tab="protocol" aria-label="Scott’s home"><img src="assets/vitae-logo.png" alt="Vitae Lab"><span>Scott’s protocol<span class="brand-sub">Personal health, considered.</span></span></button><div class="shell-actions"><span id="sync-status"></span><button id="motion-toggle" class="motion-toggle" aria-label="Pause background" aria-pressed="false">Pause background</button><button class="iconbtn" id="shell-settings" data-act="reminders" aria-label="Reminders" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></button></div></header>
-<div class="cinema-stage" aria-hidden="true"><div class="ambient cinema-frame"><video id="ambient-video" data-motion-src="./assets/autumn-dc-blue-hour.mp4" data-motion-fallback-src="./assets/autumn-dc-blue-hour.webm" muted loop playsinline preload="none" poster="assets/autumn-dc-blue-hour-poster.jpg" tabindex="-1"></video><svg id="house" class="house" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice"></svg></div></div>
-<script type="module" src="motion.js?v=20261102cinema"></script>
+<div class="cinema-stage" aria-hidden="true"><div class="ambient cinema-frame"><video id="ambient-video" data-motion-src="./assets/autumn-dc-blue-hour.mp4" data-motion-fallback-src="./assets/autumn-dc-blue-hour.webm" muted loop playsinline preload="none" poster="assets/autumn-dc-blue-hour-poster.jpg" tabindex="-1"></video><canvas id="street-canvas" class="street"></canvas><svg id="house" class="house" viewBox="0 0 1920 1080" preserveAspectRatio="xMidYMid slice"></svg></div></div>
+<div class="moment" id="moment" hidden aria-hidden="true"><div><p class="moment-sub"></p><p class="moment-title"></p></div></div>
+<script data-curtain>/* before first paint: the season, and the day's first opening (skipped from a reminder, which goes straight to the doses) */
+(() => {
+  const root = document.documentElement, m = new Date().getMonth(), get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  if (m === 11 || m < 2) root.classList.add('winter');
+  const day = new Date().toDateString(), still = matchMedia('(prefers-reduced-motion: reduce)').matches || navigator.connection?.saveData || get('scott_motion_paused') === '1';
+  if (get('scott_token') && !still && !/[?&](tab|film)=/.test(location.search) && !location.hash && get('scott_film_open') !== day && window.WebGL2RenderingContext) {
+    root.classList.add('curtain'); try { localStorage.setItem('scott_film_open', day); } catch {}
+    window.raiseCurtain = () => { root.classList.remove('curtain'); window.raiseCurtain = null; };
+    setTimeout(() => { if (!window.street?.filming) window.raiseCurtain?.(); }, 2600);
+  }
+})();
+</script>
+<script type="module" src="motion.js?v=8ff17a008159"></script>
 <a class="skip-link" href="#main">Skip to content</a>
 <div id="app"></div>
 <div id="navigation" hidden></div>
@@ -597,17 +610,23 @@ function lightHouse() {
   const s = S.loaded ? dayStats(S.tab === 'protocol' ? S.viewDate : new Date(), injections()) : { due: 0, done: 0 };
   // Every window is lit only when nothing is left; until then each logged dose brings on its share.
   const lit = s.done === s.due ? HOUSE_WINDOWS.length : Math.floor(s.done / s.due * (HOUSE_WINDOWS.length - 1));
+  house.setAttribute('data-lit', lit); if (window.street) window.street.lit = lit;
   document.querySelectorAll('#house .win').forEach((el, i) => el.classList.toggle('lit', i < lit));
 }
 
-// An insulin syringe filled to the draw, on the smallest barrel (30, 50 or 100 units) that holds it.
-function syringeHTML(units) {
-  const cap = units <= 30 ? 30 : units <= 50 ? 50 : 100, L = 40, R = 206, x = L + Math.min(1, units / cap) * (R - L);
-  const ticks = Array.from({ length: cap / 5 + 1 }, (_, i) => { const tx = L + i * 5 / cap * (R - L); return `<path d="M${tx.toFixed(1)} 5v${i % 2 ? 4 : 7}"/>`; }).join('');
-  return `<svg class="syringe" viewBox="0 0 240 33" aria-hidden="true"><path class="sy-needle" d="M2 12h28"/><path class="sy-hub" d="M29 9h6l5-3v12l-5-3h-6z"/>
-    <rect class="sy-fluid" x="${L}" y="5" width="${(x - L).toFixed(1)}" height="14"/><rect class="sy-rod" x="${x.toFixed(1)}" y="10.5" width="${(230 - x).toFixed(1)}" height="3"/>
-    <rect class="sy-barrel" x="${L}" y="4.5" width="${R - L}" height="15" rx="2.5"/><g class="sy-ticks">${ticks}</g>
-    ${Array.from({ length: cap === 100 ? 5 : cap / 10 }, (_, i) => { const n = (i + 1) * (cap === 100 ? 20 : 10); return `<text class="sy-n" x="${(L + n / cap * (R - L)).toFixed(1)}" y="32" text-anchor="middle">${n}</text>`; }).join('')}<rect class="sy-stop" x="${(x - 1.5).toFixed(1)}" y="5" width="4" height="14" rx="1"/><path class="sy-flange" d="M${R + 1} 2v20M231 4v16"/></svg>`;
+// The syringe is a ray-traced render in three layers (plunger, empty glass, full glass), cut at the exact draw.
+// In the renders the scale runs from 40 to 206 of 240; it is stretched so those two marks land on L and R.
+const fluidOf = (c) => { const t = c ? c.name + ' ' + (c.category || '') : ''; return /cypionate|enanthate|propionate|decanoate|\boil\b/i.test(t) ? 'oil' : /klow|glow|ghk|copper/i.test(t) ? 'copper' : 'water'; };
+function glassHTML(x, { L, R, cy, w, h, fluid }) {
+  const k = (R - L) / 166, pic = (name, dx, id = '') => `<image ${id} href="assets/syringe-${name}.webp" x="${dx.toFixed(2)}" y="${(cy - 15 * k).toFixed(2)}" width="${(240 * k).toFixed(2)}" height="${(30 * k).toFixed(2)}"/>`;
+  return `<svg id="plg" x="${x}" width="${w}" height="${h}">${pic('plunger', 0)}</svg><svg id="men" x="${x}" width="${w}" height="${h}">${pic('glass', L - 40 * k - x, 'id="emp"')}</svg><svg id="liq" width="${x}" height="${h}">${pic(fluid, L - 40 * k)}</svg>`;
+}
+// A row's syringe, on the smallest real barrel (30, 50 or 100 units) that holds the draw.
+function syringeHTML(units, c) {
+  const cap = units <= 30 ? 30 : units <= 50 ? 50 : 100, L = 40, R = 206, at = (u) => (L + Math.min(1, u / cap) * (R - L)).toFixed(1);
+  const ticks = Array.from({ length: cap / 5 - 1 }, (_, i) => `<path d="M${at((i + 1) * 5)} 5.2v${i % 2 ? 5 : 3}"/>`).join('');
+  const numbers = Array.from({ length: cap === 100 ? 5 : cap / 10 }, (_, i) => { const n = (i + 1) * (cap === 100 ? 20 : 10); return `<text class="sy-n" x="${at(n)}" y="33" text-anchor="middle">${n}</text>`; }).join('');
+  return `<svg class="syringe" viewBox="0 0 240 34" aria-hidden="true">${glassHTML(at(units), { L, R, cy: 12, w: 240, h: 24, fluid: fluidOf(c) }).replace(/ id="\w+"/g, '')}<g class="sy-ticks">${ticks}</g>${numbers}</svg>`;
 }
 // what it is for in one line: two benefits, or else the first sentence of the purpose
 const inShort = (c) => (c.benefits || []).slice(0, 2).join(' · ') || (/^.*?[.!?](?=\s|$)/.exec(String(c.purpose || '').trim()) || [String(c.purpose || '')])[0];
@@ -626,7 +645,7 @@ function doseCardHTML(c, glow) {
     <span class="about" id="about-${esc(c.id)}">${inShort(c) && !log ? `<span class="dose-purpose">${esc(inShort(c))}</span>` : ''}
       <span class="hero"><span class="hv">${heroV}</span><span class="hu">${heroU || ''}</span><span class="by">${amount}</span></span>
       ${status ? `<span class="mt">${status}</span>` : ''}</span>
-    ${units != null && !log ? syringeHTML(units) : ''}</button>${S.role === 'admin' ? `<button class="dose-edit" data-act="editcomp" data-id="${esc(c.id)}" aria-label="Edit ${esc(c.name)}">${I.pencil}</button>` : ''}${quick
+    ${units != null && !log ? syringeHTML(units, c) : ''}</button>${S.role === 'admin' ? `<button class="dose-edit" data-act="editcomp" data-id="${esc(c.id)}" aria-label="Edit ${esc(c.name)}">${I.pencil}</button>` : ''}${quick
     ? `<button class="tick" data-act="quicklog" data-id="${esc(c.id)}" ${busy ? 'disabled aria-busy="true"' : ''} aria-label="Log ${esc(c.name)} as planned, ${esc(heroV + ' ' + heroU)}">${I.check('currentColor', 22)}</button>`
     : `<span class="tick ${log ? 'on' : 'open'} ${pop ? 'pop' : ''}" aria-hidden="true">${log ? I.check('currentColor', 22) : I.chev}${pop ? '<span class="rip"></span>' : ''}</span>`}</div>`;
 }
@@ -1112,6 +1131,63 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+/* ════════ film moments ════════ */
+// Two short films, once a day each: the opening shot, and the house lighting up when the last dose is logged. A tap ends either.
+const moment = $('#moment');
+function words(title, sub, on) {
+  if (title != null) { $('.moment-title', moment).textContent = title; $('.moment-sub', moment).textContent = sub; }
+  moment.classList.toggle('on', on);
+}
+async function roll(film, onTime) {
+  if (!window.street?.allowed || window.street.filming) return;
+  moment.hidden = false; words('', '', false);
+  await window.street.film({ ...film, onTime });
+  moment.hidden = true; words('', '', false);
+}
+async function openingShot() {
+  if (!document.documentElement.classList.contains('curtain')) return;
+  let said = false;
+  const shot = roll(window.street.OPENING, (t, closing) => {
+    if (closing) return words(null, null, false);
+    if (S.sync === 'error') return window.street.cut();
+    if (said || t < .45 || !S.loaded) return;
+    const s = dayStats(new Date(), injections()), [hello] = dayEyebrow().split(' · ');
+    said = true; words(s.due && s.done === s.due ? 'All done' : dayHeadline(s.due, s.open.length), hello, true);
+  });
+  window.raiseCurtain?.();
+  await shot;
+}
+const allDoneToday = () => { const s = dayStats(new Date(), injections()); return s.due > 0 && s.done === s.due; };
+function finale(force) {
+  try { // decoration: it can never turn a saved dose into an error
+    const day = new Date().toDateString();
+    if (!window.street?.allowed) return;
+    if (!force) {
+      if (!isToday() || S.role === 'admin' || !allDoneToday() || localStorage.getItem('scott_film_done') === day) return;
+      localStorage.setItem('scott_film_done', day);
+    }
+    const run = streakDays(injections()), still = () => force || allDoneToday(); // an Undo while it plays ends it
+    setTimeout(() => still() && roll(window.street.FINALE, (t, closing) => {
+      if (closing) words(null, null, false);
+      else if (!still()) window.street.cut();
+      else if (t > 4.3) words('All done', run > 1 ? run + ' days in a row' : 'Everything is logged', true);
+    }), 650);
+  } catch {}
+}
+document.addEventListener('street-open', () => { openingShot(); if (/[?&]film=done/.test(location.search)) finale(true); });
+// The tap that skips a film does nothing else. Its click arrives later, when a dose button may already be under the finger.
+let skipped = false;
+const skipFilm = (e) => {
+  const waiting = document.documentElement?.classList.contains('curtain');
+  skipped = false;
+  if (!(waiting || window.street?.filming) || e.target.closest?.('#toast') || e.metaKey || e.ctrlKey || e.altKey) return;
+  skipped = true; window.street?.cut(); if (waiting) window.raiseCurtain?.();
+  e.preventDefault(); e.stopPropagation();
+};
+window.addEventListener('pointerdown', skipFilm, true);
+window.addEventListener('keydown', skipFilm, true);
+window.addEventListener('click', (e) => { if (skipped) { skipped = false; e.preventDefault(); e.stopPropagation(); } }, true);
+
 /* ════════ recording doses ════════ */
 const saving = new Set();  // compounds with a one-tap log on its way
 const undone = new Set();  // logs he took back, so the check after saving never puts them back
@@ -1158,7 +1234,7 @@ async function quickLog(c) {
     await recordDoses([entry]);
     flashId = c.id; setTimeout(() => { flashId = null; }, 1600);
     toast(`✓ ${c.name} · ${fmtAmt(entry.doseMcg, c.unit)}`, undoDoses([entry]));
-    confirmDoses([entry]);
+    confirmDoses([entry]); finale();
   } catch (e) { toast(`${c.name} wasn’t saved. ${e.message}`); }
   saving.delete(c.id); render();
 }
@@ -1198,6 +1274,7 @@ function openBlock(block) {
         for (const c of todo) { const e = plannedEntry(c, k, when); await recordDoses([e]); saved.push(e); }
         closeSheet(); render();
         if (saved.length) toast(`✓ ${saved.length} dose${saved.length === 1 ? '' : 's'} logged`, undoDoses(saved));
+        if (saved.length) finale();
       } catch (e) {
         boxes = boxes.filter(b => { const done = saved.some(s => s.compoundId === b.value); if (done) b.closest('label').remove(); return !done; });
         render(); count();
@@ -1240,23 +1317,14 @@ function openDose(c) {
     ${check && rec > 0 ? `<div class="advice first-look"><span class="t">${esc(check)}. The plan is ${draw ? Math.round(recU * 10) / 10 + ' units, ' : ''}${fmtAmt(rec, c.unit)} each time${perWeek ? `, ${fmtAmt(rec * perWeek, c.unit)} a week` : ''}. Check it before you log.</span></div>` : ''}
     <div class="card" style="border-radius:16px;padding:14px 14px 12px">
       <div class="lbl" style="margin:0 0 6px">${draw ? 'The Draw' : 'Dose'}</div>
-      <div style="display:flex;align-items:baseline;gap:6px">
-        <input class="readout" id="dv" inputmode="decimal" value="${draw ? units.toFixed(1) : (c.unit === 'IU' ? mcg : (showMg ? (mcg/1000) : mcg))}" aria-label="Dose">
-        <span style="font-size:16px;color:var(--ink3)">${draw ? 'units' : (c.unit === 'IU' ? 'IU' : (showMg ? 'mg' : 'mcg'))}</span>
-        <span class="mono" id="conv" style="margin-left:auto;font-size:13px;color:var(--ink2)"></span>
+      <div class="draw-top">
+        <div class="draw-read"><input class="readout" id="dv" inputmode="decimal" value="${draw ? units.toFixed(1) : (c.unit === 'IU' ? mcg : (showMg ? (mcg/1000) : mcg))}" aria-label="Dose">
+        <span class="draw-unit">${draw ? 'units' : (c.unit === 'IU' ? 'IU' : (showMg ? 'mg' : 'mcg'))}</span><span class="mono" id="conv"></span></div>
+        ${draw ? `<button class="step" id="dec" aria-label="Decrease one unit"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+        <button class="step" id="inc" aria-label="Increase one unit"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>` : ''}
       </div>
       ${draw ? `
-      <div style="display:flex;align-items:center;gap:8px;margin-top:12px">
-        <button class="step" id="dec" aria-label="Decrease one unit"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.82)" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
-        <svg id="barrel" viewBox="0 0 266 64" style="flex:1;min-width:0;display:block;touch-action:none;cursor:grab;overflow:visible">
-          <rect x="8" y="10" width="250" height="26" rx="4" fill="rgba(255,255,255,.04)" stroke="rgba(255,255,255,.35)" stroke-width="1.3"/>
-          <rect id="liq" x="9.5" y="11.5" width="0" height="23" fill="rgba(227,200,134,.42)"/>
-          <rect id="men" x="9" y="11.5" width="2" height="23" fill="#e3c886"/>
-          <rect id="plg" x="7" y="6" width="6" height="34" rx="2" fill="#e3c886"/>
-          <g id="ticks"></g><g id="tlbl"></g>
-        </svg>
-        <button class="step" id="inc" aria-label="Increase one unit"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e3c886" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
-      </div>
+      <svg id="barrel" viewBox="0 0 266 56" aria-hidden="true">${glassHTML(48, { L: 48, R: 248, cy: 18, w: 266, h: 37, fluid: fluidOf(c) })}<g id="ticks"></g><g id="tlbl"></g></svg>
       <div class="draw-note">${reconLine(c)}. Drag the plunger or tap − and +.</div>` : ''}
       ${(c.ingredients || []).length ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.08)">
         <div style="font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);margin-bottom:8px">In this shot</div>
@@ -1280,15 +1348,15 @@ function openDose(c) {
     let when = existing ? existing.datetime : (isTodayView ? nowLocal() : k + 'T08:00');
     timeChips($('#times', sh), k, when, (t) => { when = t; });
 
-    const X0 = 8, W = 250;
+    const X0 = 48, W = 200; // where the glass begins and ends in the drawing
     const buildTicks = () => {
       if (!draw) return;
       let t = '', l = '';
       const step = maxU <= 30 ? 1 : maxU <= 60 ? 2 : 5;
       for (let u = 0; u <= maxU; u += step) {
         const x = X0 + (u / maxU) * W, major = u % (step * 5) === 0;
-        t += `<line x1="${x}" y1="40" x2="${x}" y2="${major ? 48 : 44}" stroke="rgba(255,255,255,${major ? '.45' : '.30'})" stroke-width="1"/>`;
-        if (major) l += `<text x="${x}" y="60" fill="rgba(255,255,255,.51)" font-size="11" font-family="JetBrains Mono, ui-monospace, monospace" text-anchor="middle">${u}</text>`;
+        t += `<path class="${major ? 'major' : ''}" d="M${x.toFixed(2)} 9.6v${major ? 7 : 3.6}"/>`;
+        if (major) l += `<text x="${x}" y="46" text-anchor="middle">${u}</text>`;
       }
       $('#ticks', sh).innerHTML = t; $('#tlbl', sh).innerHTML = l;
     };
@@ -1300,10 +1368,10 @@ function openDose(c) {
         mcg = Math.round(units * conc);
         if (!fromInput) dv.value = units.toFixed(1);
         conv.textContent = `${fmtAmt(mcg, c.unit)} · ${mlOf(units)}`;
-        const fill = Math.max(0, Math.min(W - 3, (units / maxU) * (W - 3)));
-        $('#liq', sh).setAttribute('width', fill);
-        $('#men', sh).setAttribute('x', 9.5 + fill - 1);
-        $('#plg', sh).setAttribute('x', Math.min(252, 9.5 + fill - 2));
+        const x = X0 + units / maxU * W;
+        $('#liq', sh).setAttribute('width', x);
+        for (const id of ['#men', '#plg']) $(id, sh).setAttribute('x', x);
+        $('#emp', sh).setAttribute('x', X0 - 40 * W / 166 - x);
       } else {
         conv.textContent = fmtAmt(mcg, c.unit);
         if (!fromInput) dv.value = c.unit === 'IU' ? mcg : (showMg ? mcg / 1000 : mcg);
@@ -1382,7 +1450,7 @@ function openDose(c) {
         flashId = c.id; setTimeout(() => { flashId = null; }, 1600);
         closeSheet(); render();
         toast(`✓ ${c.name} · ${fmtAmt(entry.doseMcg, c.unit)}`, undoDoses([entry], before));
-        confirmDoses([entry]);
+        confirmDoses([entry]); if (!before) finale();
       } catch (e) { go.disabled = false; toast(e.message); }
     };
   });
