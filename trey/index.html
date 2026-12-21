@@ -151,6 +151,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .advice.err{background:rgba(255,107,107,.10);border-color:rgba(255,107,107,.35)}
 .calc-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:13px;color:var(--ink2)}
 .calc-row strong{font-size:15px;color:var(--ink);text-align:right}
+.syringe-panel{margin:4px 0 0;padding:10px 10px 8px;border-radius:14px;background:linear-gradient(180deg,#fbfcfd,#e9eef2);}
+.syringe-panel .syringe{display:block;width:100%;height:auto}
+.syringe-panel figcaption{margin-top:6px;font-size:12px;line-height:1.4;color:#3a4652}
 .advice .t{font-size:12px;font-weight:600;color:var(--warn)}
 .advice.err .t{color:var(--err)}
 .chiprow{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
@@ -670,34 +673,75 @@ function educationCard(article) {
   return `<article class="card education-card"><p class="eyebrow">${esc(article.label || 'Evidence & context')}</p><h2>${esc(article.title)}</h2>${article.summary ? `<p>${esc(article.summary)}</p>` : ''}${(article.sections || []).map(x => `<section><h3>${esc(x.heading)}</h3><p>${esc(x.text)}</p></section>`).join('')}<div class="source-links">${sourceLinks(article.sources)}</div></article>`;
 }
 /* ── reconstitution calculator: vial + bacteriostatic water + dose → strength and syringe units (100 units = 1 mL) ── */
-const CALC = { from: '', unit: 'mg', vial: '', bac: '', dose: '' };
+const CALC = { from: '', unit: 'mg', vial: '', bac: '', dose: '', doseUnit: 'mcg' };
 const calcSources = () => S.data.compounds.filter(c => c.active !== false && c.kind !== 'supp' && !c.stack && !c.preloaded && c.vialAmount > 0 && c.bacMl > 0);
 const calcNum = (n, d) => Number(n).toLocaleString(undefined, { maximumFractionDigits: d });
+// a clear insulin syringe, sized to the dose (30, 50 or 100 units), plunger pulled back to the draw line
+function syringeSVG(units) {
+  const cap = units <= 30 ? 30 : units <= 50 ? 50 : 100, u = Math.min(units, cap);
+  const S0 = 100, SL = 260, X1 = S0 + SL, k = SL / cap, xf = S0 + u * k;
+  const minor = cap === 100 ? 2 : 1, major = cap === 100 ? 10 : 5;
+  let ticks = '';
+  for (let i = 0; i <= cap; i += minor) {
+    const x = (S0 + i * k).toFixed(2), big = i % major === 0;
+    ticks += `<line x1="${x}" y1="42" x2="${x}" y2="${big ? 62 : 52}" stroke="#15191e" stroke-width="${big ? 1.6 : 1}"/>`;
+    if (big && i > 0) ticks += `<text x="${x}" y="80" text-anchor="middle" font-size="14" font-weight="600" fill="#15191e" stroke="#fff" stroke-width="3" paint-order="stroke" font-family="-apple-system,Helvetica,Arial,sans-serif">${i}</text>`;
+  }
+  const rodEnd = xf + 16 + SL + 24, W = Math.ceil(Math.max(X1 + 44, rodEnd + 16));   // frame fits this pull, so small doses draw larger
+  return `<svg class="syringe" viewBox="0 0 ${W} 140" role="img" aria-label="${cap}-unit insulin syringe filled to ${calcNum(units, 1)} units">
+    <defs>
+      <linearGradient id="sy-barrel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".45" stop-color="#e8edf2" stop-opacity=".55"/><stop offset="1" stop-color="#cfd8e0" stop-opacity=".8"/></linearGradient>
+      <linearGradient id="sy-steel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef1f4"/><stop offset=".5" stop-color="#9aa3ad"/><stop offset="1" stop-color="#5d666f"/></linearGradient>
+      <linearGradient id="sy-liquid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfe8fb" stop-opacity=".75"/><stop offset="1" stop-color="#8cc3ec" stop-opacity=".8"/></linearGradient>
+      <linearGradient id="sy-rubber" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a4f55"/><stop offset=".5" stop-color="#1b1e22"/><stop offset="1" stop-color="#0d0f11"/></linearGradient>
+    </defs>
+    <path d="M8 68 L20 66.4 H80 V69.6 H20 Z" fill="url(#sy-steel)"/>
+    <rect x="78" y="58" width="20" height="20" rx="3" fill="#f39a3d" stroke="#c96f17"/>
+    <rect x="${(xf + 16).toFixed(2)}" y="60" width="${(rodEnd - xf - 16).toFixed(2)}" height="16" fill="#f7f9fb" stroke="#aeb8c2"/>
+    <line x1="${(xf + 16).toFixed(2)}" y1="68" x2="${rodEnd.toFixed(2)}" y2="68" stroke="#c8d0d8"/>
+    <rect x="${rodEnd.toFixed(2)}" y="30" width="10" height="76" rx="3" fill="#f2f5f8" stroke="#aeb8c2"/>
+    <rect x="96" y="40" width="${X1 + 20 - 96}" height="56" rx="7" fill="url(#sy-barrel)" stroke="#8c99a6" stroke-width="1.5"/>
+    ${u > 0 ? `<rect x="98" y="43" width="${(xf - 98).toFixed(2)}" height="50" fill="url(#sy-liquid)"/>` : ''}
+    <rect x="${xf.toFixed(2)}" y="42" width="16" height="52" rx="3" fill="url(#sy-rubber)"/>
+    <line x1="${(xf + 5).toFixed(2)}" y1="43" x2="${(xf + 5).toFixed(2)}" y2="93" stroke="#555b62" stroke-width="1.2"/>
+    <line x1="${(xf + 11).toFixed(2)}" y1="43" x2="${(xf + 11).toFixed(2)}" y2="93" stroke="#555b62" stroke-width="1.2"/>
+    ${ticks}
+    <rect x="98" y="45" width="${X1 + 16 - 98}" height="6" rx="3" fill="#fff" opacity=".55"/>
+    <rect x="${X1 + 20}" y="22" width="10" height="92" rx="3" fill="#eef2f5" stroke="#9aa6b2"/>
+    <line x1="${xf.toFixed(2)}" y1="30" x2="${xf.toFixed(2)}" y2="108" stroke="#d6336c" stroke-width="2" stroke-dasharray="4 3"/>
+    <path d="M${xf.toFixed(2)} 112 l-6 10 h12 z" fill="#d6336c"/>
+    <text x="${xf.toFixed(2)}" y="136" text-anchor="middle" font-size="14" font-weight="700" fill="#d6336c" font-family="-apple-system,Helvetica,Arial,sans-serif">${calcNum(units, 1)}</text>
+  </svg>`;
+}
 function calcOutHTML() {
-  const vial = parseFloat(CALC.vial), bac = parseFloat(CALC.bac), dose = parseFloat(CALC.dose), iu = CALC.unit === 'IU';
+  const vial = parseFloat(CALC.vial), bac = parseFloat(CALC.bac), iu = CALC.unit === 'IU';
+  const dose = parseFloat(CALC.dose) * (CALC.doseUnit === 'mg' ? 1000 : 1);   // IU or mcg
   if (!(vial > 0) || !(bac > 0)) return '<p class="fine">Enter the vial amount and the water you add to see the strength.</p>';
   const perMl = iu ? vial / bac : vial * 1000 / bac, perUnit = perMl / 100;   // IU or mcg
   const strength = iu ? `${calcNum(perMl, 2)} IU/mL · ${calcNum(perUnit, 2)} IU per unit` : `${calcNum(perMl / 1000, 3)} mg/mL · ${calcNum(perUnit, 2)} mcg per unit`;
   let draw = '<p class="fine">Enter a dose to see how much to draw.</p>';
   if (dose > 0) {
     const units = dose / perUnit, doses = vial * (iu ? 1 : 1000) / dose;
+    const cap = units <= 30 ? 30 : units <= 50 ? 50 : 100;
     const warn = units > 100 ? 'More than one 1 mL syringe. Add more water or split the dose.' : units < 2 ? 'Under 2 units is hard to measure. Less water makes it easier.' : '';
     draw = `<div class="calc-row"><span>Draw</span><strong class="mono">${calcNum(units, 1)} units · ${mlOf(units)}</strong></div>
       <div class="calc-row"><span>Doses per vial</span><strong class="mono">${calcNum(Math.floor(doses * 10) / 10, 1)}</strong></div>
-      ${warn ? `<div class="advice"><span class="t">${warn}</span></div>` : ''}`;
+      ${warn ? `<div class="advice"><span class="t">${warn}</span></div>` : ''}
+      <figure class="syringe-panel">${syringeSVG(units)}<figcaption>${cap}-unit (${cap / 100} mL) insulin syringe. Pull back until the front edge of the black plunger tip lines up with ${calcNum(Math.min(units, cap), 1)}.</figcaption></figure>`;
   }
-  return `<div class="calc-row"><span>Strength</span><strong class="mono">${strength}</strong></div>${draw}<p class="fine">Based on a 100-unit (1 mL) insulin syringe.</p>`;
+  return `<div class="calc-row"><span>Strength</span><strong class="mono">${strength}</strong></div>${draw}<p class="fine">Units are insulin-syringe units: 100 units = 1 mL.</p>`;
 }
 function calcView() {
   const opts = calcSources().map(c => `<option value="${esc(c.id)}" ${CALC.from === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
-  const iu = CALC.unit === 'IU';
+  const iu = CALC.unit === 'IU', du = CALC.doseUnit;
   return headerHTML('Reconstitution calculator', '<p class="page-intro">Work out the strength of a vial and how many units to draw.</p>') + `<div class="page-content"><div class="card calc-card" style="padding:16px;display:flex;flex-direction:column;gap:12px">
     ${opts ? `<div><label class="lbl" for="calc-from">Start from a compound</label><select class="well" id="calc-from"><option value="">Enter my own numbers</option>${opts}</select></div>` : ''}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
       <div><label class="lbl" for="calc-vial">Vial amount</label><input class="well mono" id="calc-vial" inputmode="decimal" value="${esc(CALC.vial)}" placeholder="${iu ? '10000' : '10'}"></div>
       <div><label class="lbl" for="calc-unit">Vial unit</label><select class="well" id="calc-unit"><option value="mg" ${iu ? '' : 'selected'}>mg</option><option value="IU" ${iu ? 'selected' : ''}>IU</option></select></div>
-      <div><label class="lbl" for="calc-bac">Water added (mL)</label><input class="well mono" id="calc-bac" inputmode="decimal" value="${esc(CALC.bac)}" placeholder="2"></div>
-      <div><label class="lbl" for="calc-dose">Dose (${iu ? 'IU' : 'mcg'})</label><input class="well mono" id="calc-dose" inputmode="decimal" value="${esc(CALC.dose)}" placeholder="${iu ? '500' : '2000'}"></div>
+      <div><label class="lbl" for="calc-dose">Dose</label><input class="well mono" id="calc-dose" inputmode="decimal" value="${esc(CALC.dose)}" placeholder="${du === 'IU' ? '500' : du === 'mg' ? '2' : '250'}"></div>
+      <div><label class="lbl" for="calc-dunit">Dose unit</label><select class="well" id="calc-dunit">${['IU', 'mg', 'mcg'].map(x => `<option value="${x}" ${du === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+      <div style="grid-column:1/-1"><label class="lbl" for="calc-bac">Water added (mL)</label><input class="well mono" id="calc-bac" inputmode="decimal" value="${esc(CALC.bac)}" placeholder="2"></div>
     </div>
     <div id="calc-out" aria-live="polite" style="display:flex;flex-direction:column;gap:8px">${calcOutHTML()}</div>
   </div></div>`;
@@ -1649,10 +1693,22 @@ document.addEventListener('change', e => {
   if (e.target.id === 'scan-date') { S.scanId = e.target.value; render(); $('#scan-date')?.focus(); }
   if (e.target.id === 'calc-from') {
     const c = calcSources().find(x => x.id === e.target.value); CALC.from = e.target.value;
-    if (c) Object.assign(CALC, { unit: c.unit === 'IU' ? 'IU' : 'mg', vial: String(c.vialAmount), bac: String(c.bacMl), dose: String(c.doseMcg || '') });
+    if (c) { const iu = c.unit === 'IU', d = Number(c.doseMcg) || 0, asMg = !iu && d >= 1000;
+      Object.assign(CALC, { unit: iu ? 'IU' : 'mg', vial: String(c.vialAmount), bac: String(c.bacMl), doseUnit: iu ? 'IU' : asMg ? 'mg' : 'mcg', dose: d ? String(asMg ? d / 1000 : d) : '' }); }
     render(); $('#calc-from')?.focus();
   }
-  if (e.target.id === 'calc-unit') { CALC.unit = e.target.value === 'IU' ? 'IU' : 'mg'; CALC.dose = ''; render(); $('#calc-unit')?.focus(); }
+  if (e.target.id === 'calc-unit') {   // the dose unit follows the vial: IU with IU, mg/mcg with mg
+    CALC.unit = e.target.value === 'IU' ? 'IU' : 'mg'; CALC.from = '';
+    if ((CALC.unit === 'IU') !== (CALC.doseUnit === 'IU')) { CALC.doseUnit = CALC.unit === 'IU' ? 'IU' : 'mcg'; CALC.dose = ''; }
+    render(); $('#calc-unit')?.focus();
+  }
+  if (e.target.id === 'calc-dunit') {
+    const was = CALC.doseUnit, now = ['IU', 'mg', 'mcg'].includes(e.target.value) ? e.target.value : 'mcg', d = parseFloat(CALC.dose);
+    CALC.doseUnit = now; CALC.from = '';
+    if ((now === 'IU') !== (was === 'IU')) { CALC.unit = now === 'IU' ? 'IU' : 'mg'; CALC.dose = ''; }   // IU dose needs an IU vial, and vice versa
+    else if (Number.isFinite(d) && was !== now) CALC.dose = String(Number((was === 'mg' ? d * 1000 : d / 1000).toFixed(6)));   // mg ⇄ mcg keeps the amount
+    render(); $('#calc-dunit')?.focus();
+  }
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'history-search') {
