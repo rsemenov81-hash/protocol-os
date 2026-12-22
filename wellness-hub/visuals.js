@@ -1,69 +1,64 @@
-// Wellness Hub drawings: molecules, packs, the body map and icons. Pure functions that return SVG strings.
-import { MOLECULES } from './molecules.js?v=20261222a';
+// Wellness Hub pictures: ray-traced photos (img/) with a vector layer on top, plus icons. Pure functions that return markup.
+import { MOLECULES } from './molecules.js?v=20261222b';
 
 const r1 = (n) => Math.round(n * 10) / 10;
 
-// ---------------------------------------------------------------- molecules
-// Chain hormones have no small structure to draw, so they are shown as their amino-acid chains, one bead per residue.
-const CHAINS = {
-  gonadorelin: { seq: ['Glu', 'His', 'Trp', 'Ser', 'Tyr', 'Gly', 'Leu', 'Arg', 'Pro', 'Gly'] },
-  hcg: { chains: [['alpha', 92], ['beta', 145]] },
-  hmg: { chains: [['FSH', 203], ['LH', 213]] },
+const V = '?v=20261222b';
+
+// ---------------------------------------------------------------- molecules: ray-traced from each compound's real 3D shape (tools/render-molecules.py)
+const CHAINS = new Set(['gonadorelin', 'hcg', 'hmg']);
+export const isBigChain = (id) => id === 'hcg' || id === 'hmg';
+export const hasMol = (id) => !!(MOLECULES[id] || CHAINS.has(id));
+const img = (id, sizes, eager) => `<img class="mol" src="img/mol/${id}-s.webp${V}" srcset="img/mol/${id}-s.webp${V} 440w, img/mol/${id}.webp${V} 1100w" sizes="${sizes}" width="1100" height="660" alt="" decoding="async"${eager ? '' : ' loading="lazy"'}>`;
+export const mol = (id, sizes = '280px') => (hasMol(id) ? img(id, sizes) : '');
+
+// The big one in the PEDs guide. The vector layer circles the atoms that changed; positions are fractions of the picture.
+const EDITS = {
+  methyltestosterone: { at: [[.765, .24]], r: .058, tag: 'Methyl added', to: [.6, .1] },
+  dht: { at: [[.343, .711]], r: .075, tag: 'Double bond gone', to: [.3, .93] },
+  boldenone: { at: [[.296, .44]], r: .08, tag: 'Double bond added', to: [.22, .17] },
+  nandrolone: { at: [[.446, .589]], r: .055, tag: 'Carbon 19 gone', to: [.62, .92] },
 };
-function chainSvg(id) {
-  const c = CHAINS[id];
-  if (c.seq) {
-    const pts = c.seq.map((t, i) => [28 + i * 31, 72 + (i % 2 ? 26 : -26), t]);
-    return `<svg class="mol" viewBox="-6 6 338 132" aria-hidden="true"><polyline class="mb" points="${pts.map(p => p[0] + ',' + p[1]).join(' ')}"/>${pts.map(([x, y, t]) => `<circle class="bead" cx="${x}" cy="${y}" r="18"/><text class="beadt" x="${x}" y="${y + 4}">${t}</text>`).join('')}</svg>`;
-  }
-  const per = 26; let y = 14, out = '';
-  for (const [i, [, n]] of c.chains.entries()) {
-    for (let k = 0; k < n; k++) { const row = Math.floor(k / per), col = row % 2 ? per - 1 - (k % per) : k % per; out += `<circle class="${i ? 'dot2' : 'dot1'}" cx="${r1(12 + col * 12.4)}" cy="${y + row * 12.4}" r="4.6"/>`; }
-    y += Math.ceil(n / per) * 12.4 + 12;
-  }
-  return `<svg class="mol" viewBox="0 0 334 ${r1(y - 2)}" aria-hidden="true">${out}</svg>`;
-}
-export const isBigChain = (id) => !!CHAINS[id]?.chains;
-export const hasMol = (id) => !!(MOLECULES[id] || CHAINS[id]);
-export function mol(id) {
-  if (CHAINS[id]) return chainSvg(id);
-  const o = MOLECULES[id]; if (!o) return '';
-  const text = (o.t || []).map(([x, y, t, edit, left]) => `<text class="${edit ? 'me-t' : 'mb-t'}" x="${r1(x + (left ? 4.8 : -4.8))}" y="${r1(y + 4.8)}" text-anchor="${left ? 'end' : 'start'}">${t}</text>`).join('');
-  return `<svg class="mol" viewBox="${o.v}" aria-hidden="true"><path class="mb" d="${o.b}"/>${o.e ? `<path class="me" d="${o.e}"/>` : ''}${o.g ? `<path class="mg" d="${o.g}"/>` : ''}${text}</svg>`;
+export function heroMol(id) {
+  const e = EDITS[id], file = id === 'dht' || id === 'nandrolone' ? `hero-${id}` : id;
+  const ring = e ? e.at.map(([x, y]) => { const [tx, ty] = [e.to[0] * 500, e.to[1] * 300], [cx, cy, r] = [x * 500, y * 300, e.r * 500], d = Math.hypot(tx - cx, ty - cy);
+    return `<circle class="co-r" cx="${r1(cx)}" cy="${r1(cy)}" r="${r1(r)}" pathLength="1"/><path class="co-l" pathLength="1" d="M${r1(cx + (tx - cx) * r / d)} ${r1(cy + (ty - cy) * r / d)}L${r1(tx)} ${r1(ty)}"/><text class="co-t" x="${r1(tx)}" y="${r1(ty + (ty > cy ? 17 : -7))}" text-anchor="middle">${e.tag}</text>`; }).join('') : '';
+  return `<div class="molx">${img(file, '(min-width:900px) 640px, 100vw', true)}<svg viewBox="0 0 500 300" aria-hidden="true">${ring}</svg></div>`;
 }
 
-// ---------------------------------------------------------------- packs: what a compound looks like once it is on your shelf
-const label = (id, x, y, w, h) => {
-  const o = MOLECULES[id];
-  const inner = o ? `<svg x="${x + 3}" y="${y + 9}" width="${w - 6}" height="${h - 12}" viewBox="${o.v}"><path d="${o.b}${o.e || ''}" class="pk-mol"/></svg>`
-    : [0, 1, 2].map(i => `<rect x="${x + 5}" y="${y + 13 + i * 6}" width="${(w - 10) * [1, .72, .86][i]}" height="2.4" class="pk-line"/>`).join('');
-  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" class="pk-label"/><rect x="${x}" y="${y}" width="${w}" height="6" class="pk-c"/>${inner}`;
-};
-const PACKS = {
-  vial: (id) => `<rect x="21" y="3" width="26" height="10" rx="2.5" class="pk-c"/><rect x="23" y="13" width="22" height="8" class="pk-metal"/><path d="M27 21h14v5c0 4 13 5 13 13v52a5 5 0 0 1-5 5H19a5 5 0 0 1-5-5V39c0-8 13-9 13-13z" class="pk-glass"/><path d="M14 46h40v45a5 5 0 0 1-5 5H19a5 5 0 0 1-5-5z" class="pk-fluid"/>${label(id, 14, 52, 40, 32)}`,
-  bottle: (id) => `<rect x="14" y="16" width="40" height="15" rx="2.5" class="pk-c"/><path d="M21 20v8M28 20v8M34 20v8M40 20v8M47 20v8" class="pk-ridge"/><path d="M18 31h32v4c5 1 7 4 7 8v48a5 5 0 0 1-5 5H16a5 5 0 0 1-5-5V43c0-4 2-7 7-8z" class="pk-plastic"/>${label(id, 11, 50, 46, 34)}`,
-  jar: (id) => `<rect x="9" y="28" width="50" height="14" rx="2.5" class="pk-c"/><path d="M9 42h50v0a5 5 0 0 1 4 5v44a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5V47a5 5 0 0 1 4-5z" class="pk-plastic"/>${label(id, 5, 54, 58, 32)}`,
-  pump: (id) => `<path d="M22 8h20a4 4 0 0 1 4 4v4H34v10h-8V16h-4z" class="pk-c"/><rect x="20" y="26" width="22" height="7" class="pk-metal"/><rect x="13" y="33" width="38" height="63" rx="5" class="pk-plastic"/>${label(id, 13, 48, 38, 34)}`,
-};
-export const pack = (kind, id, color) => `<svg class="pack" viewBox="0 0 68 97" style="--c:${color}" aria-hidden="true">${(PACKS[kind] || PACKS.vial)(id)}</svg>`;
+// ---------------------------------------------------------------- packs: rendered empty (tools/render-packs.py), label printed here
+const SHOTS = { vial: ['test', 'dht', 'nor19', 'sarm', 'anc', 'peptides', 'ink'], bottle: ['test', 'dht', 'nor19', 'sarm', 'anc', 'medications', 'ink'], jar: ['supplements', 'ink'], pump: ['test', 'dht', 'derm', 'ink'] };
+// picture width and height, then the flat front of the label: x, y, w, h
+const BOX = { vial: [324, 564, 57, 316, 210, 172], bottle: [324, 564, 50, 308, 224, 180], jar: [414, 564, 53, 342, 308, 158], pump: [324, 564, 62, 302, 200, 184] };
+const atoms = (o) => (o.t || []).map(([x, y, t, , left]) => `<text class="at" x="${r1(x + (left ? 7 : -7))}" y="${r1(y + 6.5)}" style="text-anchor:${left ? 'end' : 'start'}">${t}</text>`).join('');
+function print(id, name, [x, y, w, h]) {
+  const words = String(name).replace(/\s*\(.*\)$/, '').split(/[\s/]+/).filter(Boolean), lines = words.reduce((a, t) => (a.length && (a.at(-1) + ' ' + t).length <= 11 ? [...a.slice(0, -1), a.at(-1) + ' ' + t] : [...a, t]), []).slice(0, 2);
+  const size = Math.min(40, w / (.6 * Math.max(4, ...lines.map(l => l.length)))), top = y + 14 + size * .8, end = top + (lines.length - 1) * size, o = MOLECULES[id], left = y + h - end - 16;
+  const text = lines.map((l, i) => `<text x="${x + w / 2}" y="${r1(top + i * size)}" font-size="${r1(size)}">${l.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`).join('');
+  return text + (o ? `<svg x="${x + 16}" y="${r1(end + 8)}" width="${w - 32}" height="${r1(left)}" viewBox="${o.v}"><path d="${o.b}${o.e || ''}"/>${atoms(o)}</svg>` : [0, 1, 2].map(i => `<rect x="${x + 22}" y="${r1(end + 22 + i * 17)}" width="${r1((w - 44) * [1, .72, .86][i])}" height="5" rx="2"/>`).join(''));
+}
+export function pack(kind, id, color, name = '') {
+  const k = SHOTS[kind] ? kind : 'vial', tone = /--(\w+)/.exec(color)?.[1], box = BOX[k], shot = SHOTS[k].includes(tone) ? tone : 'ink';
+  return `<svg class="pack" viewBox="0 0 ${box[0]} ${box[1]}" aria-hidden="true"><image href="img/pack/${k}-${shot}.webp${V}" width="${box[0]}" height="${box[1]}"/><g class="pk-print">${name || MOLECULES[id] ? print(id, name, box.slice(2)) : ''}</g></svg>`;
+}
 
-// ---------------------------------------------------------------- body map
-// Each spot is one group from the side-effect guide; the page wires the taps.
-const FIGURE = 'M100 12c17 0 29 13 29 31 0 12-5 22-13 28v13c3 6 13 9 27 13 15 4 22 13 24 28l13 92c1 8-3 14-10 15-6 1-11-3-12-10l-17-78-3 60c0 14 4 24 5 40l-6 176c-1 8-6 12-13 12s-12-4-13-12l-9-142h-4l-9 142c-1 8-6 12-13 12s-12-4-13-12L57 244c1-16 5-26 5-40l-3-60-17 78c-1 7-6 11-12 10-7-1-11-7-10-15l13-92c2-15 9-24 24-28 14-4 24-7 27-13V71c-8-6-13-16-13-28 0-18 12-31 29-31z';
+// ---------------------------------------------------------------- body map: a rendered man (tools/render-person.py) with organs drawn over him
+// Each spot is one group from the side-effect guide; the page wires the taps. pins are where to tap.
 const SPOTS = {
-  hair: '<path d="M71 40c0-17 12-28 29-28s29 11 29 28c-7-9-16-13-29-13s-22 4-29 13z"/>',
-  brain: '<path d="M80 45c0-9 9-14 19-14v26c-3 3-8 3-10 0-6 0-9-5-9-12zM120 45c0-9-9-14-19-14v26c3 3 8 3 10 0 6 0 10-5 10-12z"/>',
-  chest: '<circle cx="77" cy="127" r="14"/><circle cx="123" cy="127" r="14"/>',
-  heart: '<path d="M106 164c-12-8-18-15-18-23 0-6 4-10 9-10 4 0 7 2 9 6 2-4 5-6 9-6 5 0 9 4 9 10 0 8-6 15-18 23z"/>',
-  artery: '<path d="M40 128l-11 84M160 128l11 84" class="tube"/>',
-  liver: '<path d="M66 174c12-6 32-6 50-1-3 13-18 22-34 24-10 1-17-8-16-23z"/>',
-  groin: '<circle cx="93" cy="252" r="8.5"/><circle cx="107" cy="252" r="8.5"/>',
-  joints: '<circle cx="75" cy="334" r="12"/><circle cx="125" cy="334" r="12"/>',
+  hair: { pins: [[86, 10]], d: '<path d="M80 24C78 9 88 3 100 3s22 6 20 21c-2-4-4-5-7-5-9 2-18 1-26-1-3 1-5 3-7 6z"/>' },
+  brain: { pins: [[113, 25]], d: '<path d="M99 13c-4-3-9-2-11 1-4 1-5 5-4 8-1 4 2 7 6 7 3 2 7 2 9-1zM101 13c4-3 9-2 11 1 4 1 5 5 4 8 1 4-2 7-6 7-3 2-7 2-9-1z"/>' },
+  chest: { pins: [[76, 124]], d: '<circle cx="76" cy="124" r="10"/><circle cx="124" cy="124" r="10"/>' },
+  heart: { pins: [[107, 119]], d: '<path d="M106 132c-9-6-13-11-13-17 0-5 4-8 8-7 2 0 4 2 5 4 2-3 5-5 9-4 4 1 6 5 5 9-1 6-6 11-14 15zM101 109c-1-5 1-8 4-9M107 111c0-6 3-9 7-9" class="vessel"/>' },
+  artery: { pins: [[47, 152]], d: '<path d="M103 112C92 96 74 90 60 96c-8 5-9 30-11 58-1 18-3 34-4 46M107 112c12-16 28-22 40-16 8 5 9 30 11 58 1 18 2 34 3 46" class="tube"/>' },
+  liver: { pins: [[88, 153]], d: '<path d="M72 151c7-8 24-9 40-5-4 9-14 15-25 18-9 2-17-3-15-13z"/>' },
+  groin: { pins: [[100, 217]], d: '<ellipse cx="100" cy="217" rx="19" ry="9"/>' },
+  joints: { pins: [[73, 309], [127, 309]], d: '<circle cx="73" cy="309" r="12"/><circle cx="127" cy="309" r="12"/>' },
 };
 export function bodyMap(spots, on) {
-  return `<svg class="bodymap" viewBox="0 0 200 440" role="group" aria-label="Where side effects show up">
-    <path class="fig" d="${FIGURE}"/>
-    ${spots.map(s => `<g class="spot ${s.i === on ? 'on' : ''} ${s.mine ? 'mine' : ''}" data-symptom="${s.i}">${SPOTS[s.at]}</g>`).join('')}</svg>`;
+  const order = [...spots].sort((a, b) => (a.i === on) - (b.i === on));
+  return `<svg class="bodymap" viewBox="25 0 150 350" role="group" aria-label="Where side effects show up"><defs><filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="2.4"/></filter><radialGradient id="hot" cx=".38" cy=".3" r=".8"><stop offset="0" stop-color="#FF7A9E"/><stop offset=".5" stop-color="#E0195F"/><stop offset="1" stop-color="#8F0A3C"/></radialGradient></defs>
+    <image href="img/person.webp${V}" width="200" height="440"/>
+    ${order.map(({ i, at, mine }) => `<g class="spot ${i === on ? 'on' : ''} ${mine ? 'mine' : ''}" data-symptom="${i}">${i === on ? `<g class="organ halo" filter="url(#glow)">${SPOTS[at].d}</g><g class="organ">${SPOTS[at].d}</g>` : ''}${SPOTS[at].pins.map(([x, y]) => `<circle class="hit" cx="${x}" cy="${y}" r="15"/>${i === on ? '' : `<circle class="pin" cx="${x}" cy="${y}" r="5"/>`}`).join('')}</g>`).join('')}</svg>`;
 }
 
 // ---------------------------------------------------------------- icons (24px, one stroke weight)

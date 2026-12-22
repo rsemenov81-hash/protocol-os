@@ -14,6 +14,7 @@ checking that the committed `index.html` is exactly what the build produces.
 | `npm run check` | Exit 1 if `index.html` is stale relative to `src/`. First step in CI. |
 | `npm test` | Unit tests: every `tests/**/*.test.mjs` under `node --test`. No build, no browser. |
 | `npm run e2e` | End-to-end walkthrough of the built `index.html` in headless Chromium. Needs `npm run build` first. |
+| `npm run e2e:hub` | Wellness Hub client against a mock server: stack, PEDs guide, pictures, phone and desktop layout. |
 | `npm run ci` | `check`, then `test`, then `e2e`, the same order as CI. |
 
 Node 22. One file at a time: `node --test tests/engine.test.mjs`, `node tests/e2e.mjs`.

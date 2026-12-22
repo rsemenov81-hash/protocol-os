@@ -16,11 +16,11 @@ MOLS = {  # id: (SMILES, molecular formula used as a check)
   'boldenone': ('C[C@]12CC[C@H]3[C@@H](CCC4=CC(=O)C=C[C@]34C)[C@@H]1CC[C@@H]2O', 'C19H26O2'),
   'methandrostenolone': ('C[C@]12CC[C@H]3[C@@H](CCC4=CC(=O)C=C[C@]34C)[C@@H]1CC[C@]2(C)O', 'C20H28O2'),
   'fluoxymesterone': ('C[C@]12C[C@H](O)[C@@]3(F)[C@@H](CCC4=CC(=O)CC[C@]34C)[C@@H]1CC[C@]2(C)O', 'C20H29FO3'),
-  'drostanolone': ('C[C@@H]1C[C@]2(C)[C@@H](CC[C@@H]3[C@@H]2CC[C@]2(C)[C@@H](O)CC[C@@H]32)CC1=O', 'C20H32O2'),
+  'drostanolone': ('C[C@@H]1C[C@@]2(C)[C@@H](CC[C@@H]3[C@@H]2CC[C@]2(C)[C@@H](O)CC[C@@H]32)CC1=O', 'C20H32O2'),
   'methenolone': ('CC1=CC(=O)C[C@@H]2CC[C@H]3[C@@H]4CC[C@H](O)[C@@]4(C)CC[C@@H]3[C@@]12C', 'C20H30O2'),
   'oxandrolone': ('C[C@]12CC[C@H]3[C@@H](CC[C@H]4CC(=O)OC[C@]34C)[C@@H]1CC[C@]2(C)O', 'C19H30O3'),
   'stanozolol': ('C[C@]12CC[C@H]3[C@@H](CC[C@H]4Cc5[nH]ncc5C[C@]34C)[C@@H]1CC[C@]2(C)O', 'C21H32N2O'),
-  'oxymetholone': ('C[C@]12CC[C@H]3[C@@H](CC[C@H]4CC(=O)C(=CO)C[C@]34C)[C@@H]1CC[C@]2(C)O', 'C21H32O3'),
+  'oxymetholone': ('C[C@]12CC[C@H]3[C@@H](CC[C@H]4CC(=O)/C(=C\\O)C[C@]34C)[C@@H]1CC[C@]2(C)O', 'C21H32O3'),
   'dht': ('C[C@]12CC[C@H]3[C@@H](CC[C@H]4CC(=O)CC[C@]34C)[C@@H]1CC[C@@H]2O', 'C19H30O2'),
   'nandrolone': ('C[C@]12CC[C@H]3[C@@H](CCC4=CC(=O)CC[C@@H]43)[C@@H]1CC[C@@H]2O', 'C18H26O2'),
   'trenbolone': ('C[C@]12C=CC3=C4CCC(=O)C=C4CC[C@H]3[C@@H]1CC[C@@H]2O', 'C18H22O2'),
@@ -56,7 +56,17 @@ def template():
     if rot[o17][0] < rot[o3][0]: rot = [(-x, y) for x, y in rot]
     put(rot); return m
 
-def bondkey(b): return b.GetBondType()
+def match(tpl, mol):
+    """Maps each atom of mol to the testosterone atom in the same place."""
+    r = rdFMCS.FindMCS([tpl, mol], bondCompare=rdFMCS.BondCompare.CompareAny, atomCompare=rdFMCS.AtomCompare.CompareAny, ringMatchesRingOnly=True, completeRingsOnly=True)
+    patt = Chem.MolFromSmarts(r.smartsString); best = None
+    for mt in tpl.GetSubstructMatches(patt, uniquify=False, maxMatches=5000):
+        for mm in mol.GetSubstructMatches(patt, uniquify=False, maxMatches=5000):
+            s = sum(tpl.GetAtomWithIdx(a).GetSymbol() == mol.GetAtomWithIdx(b).GetSymbol() for a, b in zip(mt, mm))
+            m2t = dict(zip(mm, mt))
+            s += sum(1 for b in mol.GetBonds() if b.GetBeginAtomIdx() in m2t and b.GetEndAtomIdx() in m2t and (tb := tpl.GetBondBetweenAtoms(m2t[b.GetBeginAtomIdx()], m2t[b.GetEndAtomIdx()])) and tb.GetBondType() == b.GetBondType())
+            if best is None or s > best[0]: best = (s, m2t)
+    return best[1]
 
 def fmt(v): return ('%.1f' % v).rstrip('0').rstrip('.')
 
@@ -125,15 +135,7 @@ def main():
         assert f == formula, (k, f, formula)
         inchikey = Chem.MolToInchiKey(mol); new_a, new_b, ghost = set(), set(), None
         if k in STEROIDS:
-            r = rdFMCS.FindMCS([tpl, mol], bondCompare=rdFMCS.BondCompare.CompareAny, atomCompare=rdFMCS.AtomCompare.CompareAny, ringMatchesRingOnly=True, completeRingsOnly=True)
-            patt = Chem.MolFromSmarts(r.smartsString); best = None
-            for mt in tpl.GetSubstructMatches(patt, uniquify=False, maxMatches=5000):
-                for mm in mol.GetSubstructMatches(patt, uniquify=False, maxMatches=5000):
-                    s = sum(tpl.GetAtomWithIdx(a).GetSymbol() == mol.GetAtomWithIdx(b).GetSymbol() for a, b in zip(mt, mm))
-                    m2t = dict(zip(mm, mt))
-                    s += sum(1 for b in mol.GetBonds() if b.GetBeginAtomIdx() in m2t and b.GetEndAtomIdx() in m2t and (tb := tpl.GetBondBetweenAtoms(m2t[b.GetBeginAtomIdx()], m2t[b.GetEndAtomIdx()])) and tb.GetBondType() == b.GetBondType())
-                    if best is None or s > best[0]: best = (s, m2t)
-            m2t = best[1]
+            m2t = match(tpl, mol)
             AllChem.Compute2DCoords(mol, coordMap={a: Chem.rdGeometry.Point2D(tc.GetAtomPosition(t).x, tc.GetAtomPosition(t).y) for a, t in m2t.items()})
             for a in mol.GetAtoms():
                 i = a.GetIdx()
@@ -156,4 +158,4 @@ def main():
                  'export const SITES = ' + json.dumps(sites, separators=(',', ':')) + ';\nexport const MOLECULES = {\n' +
                  ',\n'.join('  %s: %s' % (json.dumps(k), json.dumps(v, ensure_ascii=False, separators=(',', ':'))) for k, v in out.items()) + '\n};\n')
 
-main()
+if __name__ == '__main__': main()

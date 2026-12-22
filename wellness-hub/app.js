@@ -1,5 +1,5 @@
 // Wellness Hub web app. Vanilla JS, hash routes, no external requests. All data comes from same-origin /api with the session cookie.
-import { mol, hasMol, isBigChain, pack, bodyMap, icon } from './visuals.js?v=20261222a';
+import { mol, heroMol, hasMol, isBigChain, pack, bodyMap, icon } from './visuals.js?v=20261222b';
 const CATS = { peptides: 'Peptides', supplements: 'Supplements', medications: 'Medications', trt: 'TRT & PEDs', derm: 'Derm & Topicals' };
 const SLOTS = [['wake', 'Wake'], ['pre', 'Before training'], ['post', 'After training'], ['meal', 'With a meal'], ['bed', 'Bedtime'], ['weekly', 'Weekly'], ['prn', 'As needed'], ['any', 'Any time']];
 const TIER = { red: 'Don’t', amb: 'Careful', blu: 'Timing', grn: 'Good with' };
@@ -81,7 +81,7 @@ async function renderSignin(info = {}) {
   if (invite) return renderInvite(invite);
   const setPw = (location.hash.match(/setpassword=([A-Za-z0-9_-]{16,64})/) || [])[1];
   if (setPw) return renderSetPassword(setPw);
-  $app.innerHTML = `<div class="signin" style="grid-column:1/-1"><div class="signin-art">${['vial', 'bottle', 'jar', 'pump', 'vial'].map((k, i) => pack(k, '', `var(--${Object.keys(CATS)[i]})`)).join('')}</div><h1>Wellness Hub</h1><p>Your private library of peptides, supplements, medications, TRT and skin compounds.</p>
+  $app.innerHTML = `<div class="signin" style="grid-column:1/-1"><div class="signin-art">${[['vial', 'peptides'], ['jar', 'supplements'], ['bottle', 'medications'], ['vial', 'test'], ['pump', 'derm']].map(([k, c]) => pack(k, '', `var(--${c})`)).join('')}</div><h1>Wellness Hub</h1><p>Your private library of peptides, supplements, medications, TRT and skin compounds.</p>
     ${info.setupNeeded ? '<p class="hint">This hub has not been set up yet. Open the setup link you were given.</p>' : ''}
     <button class="btn" id="signin" style="width:100%;margin-top:16px">Sign in with passkey</button><p class="hint" style="margin-top:14px">Uses Face ID / Touch ID.</p>
     ${info.passwordOffered ? `<div style="margin-top:22px;border-top:1px solid var(--line,rgba(0,0,0,.1));padding-top:18px">
@@ -197,13 +197,14 @@ const itemOf = (x) => (typeof x === 'string' ? S.byId[x] || S.peds?.items?.find(
 const toneOf = (x) => { const it = itemOf(x); return `t-${(it.category ?? 'trt') === 'trt' ? famOf(it) : it.category}`; };
 const colorOf = (x) => `var(--${toneOf(x).slice(2)})`;
 const kindOf = (x) => ((x.category ?? 'trt') === 'trt' ? { inj: 'vial', oral: 'bottle', sarm: 'bottle', topical: 'pump' }[pedRouteGrp(x)] : { peptides: 'vial', supplements: 'jar', medications: 'bottle', derm: 'pump' }[x.category]) || 'vial';
-const artOf = (x) => { const it = itemOf(x); return hasMol(it.id) ? mol(it.id) : pack(kindOf(it), it.id, 'var(--ink)'); };
+const packOf = (it, color = 'var(--ink)') => pack(kindOf(it), it.id, color, shortName(it.id));
+const artOf = (x, sizes) => { const it = itemOf(x); return hasMol(it.id) ? mol(it.id, sizes) : packOf(it); };
 // Thumbnails: a chain of 200+ beads turns to noise that small, so those show their pack instead.
-const thumbOf = (x) => { const it = itemOf(x); return isBigChain(it.id) ? pack(kindOf(it), it.id, 'var(--ink)') : artOf(it); };
+const thumbOf = (x) => { const it = itemOf(x); return isBigChain(it.id) ? packOf(it) : artOf(it, '80px'); };
 const addBtn = (id) => { if (!S.byId[id]) return ''; const on = inStack(id); return `<button class="add ${on ? 'in' : ''}" data-toggle="${esc(id)}" aria-pressed="${on}" aria-label="${on ? 'Remove' : 'Add'} ${esc(shortName(id))} ${on ? 'from' : 'to'} my current stack" title="${on ? 'In my current stack' : 'Add to my current stack'}">${icon(on ? 'check' : 'plus')}</button>`; };
 const addWide = (id) => { if (!S.byId[id]) return ''; const on = inStack(id); return `<button class="btn addw ${on ? 'in' : ''}" data-toggle="${esc(id)}" aria-pressed="${on}" ${on ? 'title="Tap to remove"' : ''}>${icon(on ? 'check' : 'plus')}${on ? 'In my current stack' : 'Add to my current stack'}</button>`; };
 const cchip = (l, id) => `<span class="cchip ${inStack(id) ? 'in' : ''}">${canOpen(id) ? `<a href="${hrefOf(id)}">${esc(l)}</a>` : `<span>${esc(l)}</span>`}${addBtn(id)}</span>`;
-const rack = (items, empty) => (items.length ? `<div class="rack">${items.map(i => `<a class="rk ${S.justAdded === i.id ? 'drop' : ''}" href="${hrefOf(i.id)}">${pack(kindOf(i.c), i.id, colorOf(i.c))}<span>${esc(shortName(i.id).replace(/\s*\(.*\)$/, ''))}</span></a>`).join('')}</div>` : `<div class="rack none"><p>${empty}</p></div>`);
+const rack = (items, empty) => (items.length ? `<div class="rack">${items.map(i => `<a class="rk ${S.justAdded === i.id ? 'drop' : ''}" href="${hrefOf(i.id)}">${packOf(i.c, colorOf(i.c))}<span>${esc(shortName(i.id).replace(/\s*\(.*\)$/, ''))}</span></a>`).join('')}</div>` : `<div class="rack none"><p>${empty}</p></div>`);
 
 // ---------------------------------------------------------------- shell
 function route() { const h = location.hash.replace(/^#\/?/, ''); const [a, b, c] = h.split('/').map(decodeURIComponent); return { a: a || 'home', b, c }; }
@@ -235,8 +236,8 @@ function home() {
   return `<h1 class="h">${greet}, ${esc((S.me?.user?.name || '').split(' ')[0])}</h1>
   <section class="strip"><div class="strip-h"><h2>My current stack</h2><a class="btn ghost small" href="#/stack">Open stack</a></div>${rack(mine, 'Nothing here yet. Tap + on any compound to put it on the shelf.')}${c && mine.length ? `<div class="sum">${pills(c)}</div>` : ''}</section>
   <div class="search">${icon('search')}<input id="q" aria-label="Search the library" placeholder="Search ${S.items.length} compounds, goals, side effects" value="${esc(S.q)}" enterkeyhint="search"></div>
-  <div class="cats">${Object.entries(CATS).map(([k, v]) => `<button class="cat t-${k}" data-go="#/library/${k}"><b>${v}</b><span>${((n) => `${n} ${n === 1 ? 'profile' : 'profiles'}`)(S.items.filter(x => x.category === k).length)}</span>${pack(kinds[k], '', 'var(--ink)')}</button>`).join('')}</div>
-  <button class="pedpromo t-test" data-go="#/peds"><span><b>PEDs guide</b><span>Families, strength, side effects and what never to mix, drawn from the molecules up.</span></span>${mol('trenbolone')}</button>
+  <div class="cats">${Object.entries(CATS).map(([k, v]) => `<button class="cat t-${k}" data-go="#/library/${k}"><b>${v}</b><span>${((n) => `${n} ${n === 1 ? 'profile' : 'profiles'}`)(S.items.filter(x => x.category === k).length)}</span>${pack(kinds[k], '', k === 'trt' ? 'var(--dht)' : 'var(--ink)')}</button>`).join('')}</div>
+  <button class="pedpromo t-test" data-go="#/peds"><span><b>PEDs guide</b><span>Families, strength, side effects and what never to mix.</span></span>${mol('trenbolone')}</button>
   <div class="homegrid"><section><h2>Browse by goal</h2><div class="chips wrap">${(S.me?.goals ?? []).map(g => `<button class="chip" data-goal="${esc(g)}">${esc(g)}</button>`).join('')}</div>
     ${isOwner() ? `<h2>For you to do</h2><a class="todo" href="#/inbox"><b>${S.me.pendingProposals || 'No'} draft${S.me.pendingProposals === 1 ? '' : 's'} to review</b><span>${S.me.pendingProposals ? 'From your AI tools and editors.' : 'All clear.'}</span></a><a class="todo" href="#/guides"><b>How-to guides</b><span>Reconstitution, injection, storage, dose math.</span></a>` : ''}</section>
   <section><h2>Recently updated</h2><div class="list">${recent.map(card).join('')}</div></section></div>`;
@@ -371,7 +372,7 @@ function profileView(x) {
   const max = span.length ? Math.max(...span) * 1.25 : 0, pos = (v) => (max ? Math.min(96, (v / max) * 100) : 0);
   const ptabs = ['Overview', ...(hasPed(x.ped) ? ['PED profile'] : []), 'Timing', 'Dosing', 'Cycle', 'Labs', 'Pairing', 'Safety', 'Deep read', 'My notes', 'Sources'];
   return `<div class="profgrid"><div>
-  <div class="phero ${toneOf(x)}"><div class="phero-art">${artOf(x)}</div><div class="phero-t"><span class="phero-k">${CATS[x.category]}${x.researchOnly ? ', no approved human use' : ''}</span>
+  <div class="phero ${toneOf(x)}"><div class="phero-art">${artOf(x, '(min-width:900px) 560px, 100vw')}</div><div class="phero-t"><span class="phero-k">${CATS[x.category]}${x.researchOnly ? ', no approved human use' : ''}</span>
     <h1>${esc(x.name)}</h1><div class="caka">${esc((x.aliases || []).join(', '))}</div><p>${esc(x.summary || 'Not researched yet.')}</p>${addWide(x.id)}</div></div>
   <div class="inlinefacts">${facts}</div>
   <div class="ptabs">${ptabs.map(t => `<button data-jump="sec-${t.replace(/\s/g, '')}">${t}</button>`).join('')}</div>
@@ -964,7 +965,7 @@ function pedHero() {
     <div class="ph-t"><h1>Every steroid here is testosterone, edited.</h1>
       <p>Pick an edit to see what it changes and which compounds carry it.</p>
       <div class="ph-edits" role="group" aria-label="Edits to testosterone">${PED_EDITS.map(x => `<button class="${x === e ? 'on' : ''}" aria-pressed="${x === e}" data-pededit="${x.key}">${esc(x.label)}</button>`).join('')}</div></div>
-    <div class="ph-m ${S.anim === 'edit' ? 'play' : ''}">${mol(e.show)}</div>
+    <div class="ph-m ${S.anim === 'edit' ? 'play' : ''}">${heroMol(e.show)}</div>
     <div class="ph-c" aria-live="polite"><h2>${esc(e.title)}</h2><p>${esc(e.body)}</p><div class="cchips">${e.ids.map(id => cchip(shortName(id), id)).join('')}</div></div>
   </section>`;
 }
@@ -988,7 +989,7 @@ const pedRouteTag = (it) => { const t = PED_META[it.id]?.routeTag; return t ? RO
 
 function pedDetail(it) {
   const m = PED_META[it.id] || {}, p = it.ped || {}, text = m.takeaway || it.summary || p.ratioNote || '';
-  return `<div class="sd" id="peddetail"><div class="sd-art ${toneOf(it)}">${artOf(it)}</div><div class="sd-b">
+  return `<div class="sd" id="peddetail"><div class="sd-art ${toneOf(it)}">${artOf(it, '420px')}</div><div class="sd-b">
     <div class="sd-h"><h3><a href="${hrefOf(it.id)}">${esc(m.short || it.name)}</a></h3>${m.risk ? riskMeter(m.risk) : ''}</div>
     ${text ? `<p>${esc(text)}</p>` : ''}${pedBars(p, pedRouteGrp(it) === 'sarm')}${pedBadges(it)}
     <div class="btnrow">${addWide(it.id)}<a class="btn ghost" href="${hrefOf(it.id)}">Open profile</a></div></div></div>`;
@@ -1056,7 +1057,7 @@ function pedsOverviewView(data) {
   return `<div class="peds">${pedHero()}
   <section class="strip"><div class="strip-h"><h2>My current stack</h2><a class="btn ghost small" href="#/stack">Open stack</a></div>${rack(stackItems(), 'Nothing here yet. Tap + on any compound to put it on the shelf.')}</section>
   <div class="ptabs" data-keep="ptabs">${jump.map(([id, l]) => `<button data-jump="${id}">${l}</button>`).join('')}</div>
-  <section class="psec" id="sec-ped-families"><h2>The five families</h2><p>The highlighted part of each drawing is what testosterone does not have.</p>
+  <section class="psec" id="sec-ped-families"><h2>The five families</h2><p>The coloured part of each model is what testosterone does not have.</p>
     ${PED_FAMILIES.map(f => { const list = items.filter(x => famOf(x) === f.key).sort((a, b) => (f.ids.indexOf(a.id) + 99) % 99 - (f.ids.indexOf(b.id) + 99) % 99); return list.length ? `<div class="fam"><div class="fam-h"><h3>${esc(f.name)}</h3><p>${esc(f.does)}</p><p class="fam-t"><b>Trade-off</b> ${esc(f.tradeoff)}</p></div><div class="tiles" data-keep="fam-${f.key}">${list.map(pedTile).join('')}</div></div>` : ''; }).join('')}</section>
   ${pedStrength(anabolics)}${pedStacks()}${pedBody()}${pedNever(rules.filter(r => r.tier === 'red'))}
   <section class="psec" id="sec-ped-traps"><h2>What beginners get wrong</h2><div class="traps">${PED_TRAPS.map(t => `<article><h3>${esc(t.title)}</h3><p>${esc(t.body)}</p><div class="cchips">${t.links.map(([l, id]) => cchip(l, id)).join('')}</div></article>`).join('')}</div></section>

@@ -92,6 +92,9 @@ jobs:
       - name: Sean browser regression suite
         run: npm run e2e:sean
 
+      - name: Wellness Hub browser suite
+        run: npm run e2e:hub
+
       - name: Upload e2e screenshots and downloads
         if: failure()
         uses: actions/upload-artifact@v4
