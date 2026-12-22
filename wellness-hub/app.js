@@ -1,11 +1,11 @@
 // Wellness Hub web app. Vanilla JS, hash routes, no external requests. All data comes from same-origin /api with the session cookie.
+import { mol, hasMol, isBigChain, pack, bodyMap, icon } from './visuals.js?v=20261222a';
 const CATS = { peptides: 'Peptides', supplements: 'Supplements', medications: 'Medications', trt: 'TRT & PEDs', derm: 'Derm & Topicals' };
-const STATUS = { own: 'Own', owned: 'Owned', planning: 'Planning', research: 'Researching' };
-const SLOTS = [['wake', '☀︎', 'Wake'], ['pre', '↑', 'Pre-WO'], ['post', '↓', 'Post-WO'], ['meal', '◐', 'Meal'], ['bed', '☾', 'Bedtime'], ['weekly', '◷', 'Weekly'], ['prn', '±', 'As needed'], ['any', '·', 'Any time']];
-const TIER = { red: "DON'T", amb: 'CAREFUL', blu: 'TIMING', grn: 'GOOD WITH' };
+const SLOTS = [['wake', 'Wake'], ['pre', 'Before training'], ['post', 'After training'], ['meal', 'With a meal'], ['bed', 'Bedtime'], ['weekly', 'Weekly'], ['prn', 'As needed'], ['any', 'Any time']];
+const TIER = { red: 'Don’t', amb: 'Careful', blu: 'Timing', grn: 'Good with' };
 const EVCOL = { 'Label': 'var(--grn)', 'Strong trials': 'var(--grn)', 'Trials': 'var(--grn)', 'Early human': 'var(--amb)', 'Animal': 'var(--red)', 'Anecdotal': 'var(--red)' };
 const GOAL_STACKS = ['Recomp', 'Fat loss', 'Muscle', 'Recovery', 'Sleep', 'Cognition', 'Longevity', 'Skin/hair', 'Libido', 'Hormones'];
-const S = { me: null, items: [], byId: {}, filter: 'all', goal: 'All', q: '', stack: null, stacks: [], check: null, review: null, busy: {}, profile: null, edit: false, peds: null, pedFilter: 'all', pedSort: 'potency' };
+const S = { me: null, items: [], byId: {}, goal: 'All', q: '', stack: null, stacks: [], check: null, review: null, busy: {}, profile: null, edit: false, peds: null, pedFilter: 'all', pedSort: 'potency', pedView: 'map', pedPick: 'testosterone', pedEdit: 'c17', pedSym: null, anim: '', justAdded: '' };
 const $app = document.getElementById('app');
 
 // ---------------------------------------------------------------- utils
@@ -18,7 +18,8 @@ async function api(path, { method = 'GET', body } = {}) {
   if (!r.ok) { if (r.status === 401 && !path.startsWith('/auth/')) { S.me = null; renderSignin(); } throw new ApiError(j?.error?.message || `Request failed (${r.status})`, j?.error?.code, r.status); }
   return j;
 }
-function toast(msg, ms = 3200) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), ms); }
+// `link` adds one action to the message: { label, href } or { label, run }.
+function toast(msg, ms = 3200, link) { const t = document.getElementById('toast'); t.textContent = msg; if (link) { const a = document.createElement(link.href ? 'a' : 'button'); if (link.href) a.href = link.href; else a.onclick = () => { t.classList.remove('show', 'act'); link.run(); }; a.textContent = link.label; t.append(' ', a); } t.classList.toggle('act', !!link); t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), ms); }
 const fail = (e) => toast(e?.message || 'Something went wrong.', 5000);
 function md(src) {           // tiny safe markdown: headings, bold, italics, code, tables, bullets, paragraphs, links (https only)
   const lines = esc(src || '').split('\n'); let out = '', list = false;
@@ -80,7 +81,7 @@ async function renderSignin(info = {}) {
   if (invite) return renderInvite(invite);
   const setPw = (location.hash.match(/setpassword=([A-Za-z0-9_-]{16,64})/) || [])[1];
   if (setPw) return renderSetPassword(setPw);
-  $app.innerHTML = `<div class="signin" style="grid-column:1/-1"><h1>Wellness Hub</h1><p>Your private library of peptides, supplements, medications, TRT and skin compounds.</p>
+  $app.innerHTML = `<div class="signin" style="grid-column:1/-1"><div class="signin-art">${['vial', 'bottle', 'jar', 'pump', 'vial'].map((k, i) => pack(k, '', `var(--${Object.keys(CATS)[i]})`)).join('')}</div><h1>Wellness Hub</h1><p>Your private library of peptides, supplements, medications, TRT and skin compounds.</p>
     ${info.setupNeeded ? '<p class="hint">This hub has not been set up yet. Open the setup link you were given.</p>' : ''}
     <button class="btn" id="signin" style="width:100%;margin-top:16px">Sign in with passkey</button><p class="hint" style="margin-top:14px">Uses Face ID / Touch ID.</p>
     ${info.passwordOffered ? `<div style="margin-top:22px;border-top:1px solid var(--line,rgba(0,0,0,.1));padding-top:18px">
@@ -159,91 +160,106 @@ async function loadStacks() {
 }
 async function ensureStack() { if (S.stack) return S.stack; const r = await api('/api/stacks', { method: 'POST', body: { name: 'My stack', goal: 'Recomp', items: [], isCurrent: true } }); await loadStacks(); return S.stack ?? { id: r.id, items: [] }; }
 let saveT = null;
-function saveStackSoon() { clearTimeout(saveT); saveT = setTimeout(() => api(`/api/stacks/${S.stack.id}`, { method: 'PUT', body: { name: S.stack.name, goal: S.stack.goal, items: S.stack.items } }).catch(fail), 500); }
+function saveStackSoon() { const st = S.stack; clearTimeout(saveT); saveT = setTimeout(() => api(`/api/stacks/${st.id}`, { method: 'PUT', body: { name: st.name, goal: st.goal, items: st.items } }).catch(fail), 500); }
 async function toggleStack(id) {
-  await ensureStack(); const i = S.stack.items.findIndex(x => x.id === id);
-  if (i >= 0) S.stack.items.splice(i, 1); else S.stack.items.push({ id, dose: '', slot: '' });
+  await ensureStack(); const i = S.stack.items.findIndex(x => x.id === id), had = i >= 0;
+  const gone = had ? S.stack.items.splice(i, 1)[0] : null; if (!had) S.stack.items.push({ id, dose: '', slot: '' });
   S.check = null; S.review = null; saveStackSoon();
-  toast(i >= 0 ? `Removed ${S.byId[id]?.name ?? id}` : `Added ${S.byId[id]?.name ?? id} to your stack`);
-  render();
+  if (had) toast(`Removed ${shortName(id)} from my current stack`, 6000, { label: 'Undo', run: () => { if (inStack(id)) return; S.stack.items.splice(i, 0, gone); S.check = null; saveStackSoon(); render(); } });
+  else toast(`Added ${shortName(id)} to my current stack`, 3200, route().a !== 'stack' ? { label: 'Open stack', href: '#/stack' } : null);
+  S.justAdded = had ? '' : id; await render(); S.justAdded = '';
+  if (!had && route().a !== 'stack') warnIfClash(id);
+}
+// Adding something can create a "don't mix" pair, so say so right away instead of waiting for the stack page.
+async function warnIfClash(id) {
+  const ids = S.stack.items.map(i => i.id); if (ids.length < 2) return;
+  try {
+    const ch = await api('/api/check', { method: 'POST', body: { ids } });
+    if (ids.join() !== S.stack.items.map(i => i.id).join()) return;
+    S.check = ch; const name = S.byId[id]?.name, hit = ch.rules.find(r => r.tier === 'red' && [r.a, r.b, r.aName, r.bName].some(v => v && (v === id || v === name)));
+    if (hit) toast(`Don’t mix: ${[hit.aName, hit.bName || hit.bLabel].filter(Boolean).join(' + ')}. ${hit.title}`, 8000, { label: 'See checks', href: '#/stack' });
+  } catch { /* the stack page runs the same check and reports its own errors */ }
 }
 const inStack = (id) => !!S.stack?.items.some(x => x.id === id);
+const stackItems = () => (S.stack?.items || []).map(i => ({ ...i, c: S.byId[i.id] })).filter(i => i.c);
+
+// ---------------------------------------------------------------- shared pieces: names, colours, drawings, add buttons
+const shortName = (id) => PED_META[id]?.short || S.byId[id]?.name || id;
+const hrefOf = (id) => `#/c/${esc(encodeURIComponent(id))}`;
+const canOpen = (id) => !!(id && (S.byId[id] || S.peds?.items?.some(x => x.id === id)));
+function famOf(x) {        // PED family: the known ones by id, anything added later by its class
+  const known = PED_FAMILIES.find(f => f.ids.includes(x.id)); if (known) return known.key;
+  const c = String(x.ped?.class || x.pedClass || '').toLowerCase();
+  if (x.ped ? x.ped.anabolic == null : !x.aaRatio) return 'anc';
+  return c.includes('19-nor') || c.includes('nandrolone') ? 'nor19' : c.includes('sarm') ? 'sarm' : c.includes('dht') || c.includes('5α') ? 'dht' : 'test';
+}
+const itemOf = (x) => (typeof x === 'string' ? S.byId[x] || S.peds?.items?.find(i => i.id === x) || { id: x, category: PED_META[x] ? 'trt' : 'medications' } : x);
+const toneOf = (x) => { const it = itemOf(x); return `t-${(it.category ?? 'trt') === 'trt' ? famOf(it) : it.category}`; };
+const colorOf = (x) => `var(--${toneOf(x).slice(2)})`;
+const kindOf = (x) => ((x.category ?? 'trt') === 'trt' ? { inj: 'vial', oral: 'bottle', sarm: 'bottle', topical: 'pump' }[pedRouteGrp(x)] : { peptides: 'vial', supplements: 'jar', medications: 'bottle', derm: 'pump' }[x.category]) || 'vial';
+const artOf = (x) => { const it = itemOf(x); return hasMol(it.id) ? mol(it.id) : pack(kindOf(it), it.id, 'var(--ink)'); };
+// Thumbnails: a chain of 200+ beads turns to noise that small, so those show their pack instead.
+const thumbOf = (x) => { const it = itemOf(x); return isBigChain(it.id) ? pack(kindOf(it), it.id, 'var(--ink)') : artOf(it); };
+const addBtn = (id) => { if (!S.byId[id]) return ''; const on = inStack(id); return `<button class="add ${on ? 'in' : ''}" data-toggle="${esc(id)}" aria-pressed="${on}" aria-label="${on ? 'Remove' : 'Add'} ${esc(shortName(id))} ${on ? 'from' : 'to'} my current stack" title="${on ? 'In my current stack' : 'Add to my current stack'}">${icon(on ? 'check' : 'plus')}</button>`; };
+const addWide = (id) => { if (!S.byId[id]) return ''; const on = inStack(id); return `<button class="btn addw ${on ? 'in' : ''}" data-toggle="${esc(id)}" aria-pressed="${on}" ${on ? 'title="Tap to remove"' : ''}>${icon(on ? 'check' : 'plus')}${on ? 'In my current stack' : 'Add to my current stack'}</button>`; };
+const cchip = (l, id) => `<span class="cchip ${inStack(id) ? 'in' : ''}">${canOpen(id) ? `<a href="${hrefOf(id)}">${esc(l)}</a>` : `<span>${esc(l)}</span>`}${addBtn(id)}</span>`;
+const rack = (items, empty) => (items.length ? `<div class="rack">${items.map(i => `<a class="rk ${S.justAdded === i.id ? 'drop' : ''}" href="${hrefOf(i.id)}">${pack(kindOf(i.c), i.id, colorOf(i.c))}<span>${esc(shortName(i.id).replace(/\s*\(.*\)$/, ''))}</span></a>`).join('')}</div>` : `<div class="rack none"><p>${empty}</p></div>`);
 
 // ---------------------------------------------------------------- shell
 function route() { const h = location.hash.replace(/^#\/?/, ''); const [a, b, c] = h.split('/').map(decodeURIComponent); return { a: a || 'home', b, c }; }
 const go = (h) => { location.hash = h; };
 function shell(sub, inner) {
-  const r = route(), n = S.stack?.items.length ?? 0, ib = S.me?.pendingProposals ?? 0;
-  const nav = [['home', '⌂', 'Home'], ['library', '▤', 'Library'], ['stack', '◎', 'Stack'], ...(isOwner() ? [['inbox', '✉︎', 'Inbox']] : []), ['access', '⚙︎', isOwner() ? 'Access' : 'Account']];
-  const on = (k) => r.a === k || (k === 'library' && r.a === 'c');
-  return `<header class="topbar"><div class="brand" data-go="#/home">Wellness Hub<small>${esc(sub)}</small></div>
-    <button class="iconbtn" data-go="#/library" aria-label="Search">⌕</button>
-    <button class="iconbtn" data-go="#/stack" aria-label="Stack">◎${n ? `<span class="badge">${n}</span>` : ''}</button></header>
-  <aside class="side">${nav.map(([k, i, l]) => `<button class="${on(k) ? 'on' : ''}" data-go="#/${k}"><span>${i}</span>${l}${k === 'stack' && n ? `<span class="cnt">${n}</span>` : ''}${k === 'inbox' && ib ? `<span class="cnt">${ib}</span>` : ''}</button>`).join('')}
-    ${isOwner() ? `<button class="${r.a === 'guides' ? 'on' : ''}" data-go="#/guides"><span>❏</span>Guides</button>` : ''}
-    <button class="${r.a === 'peds' ? 'on' : ''}" data-go="#/peds"><span>◈</span>PEDs Overview</button>
-    <div class="label">Tabs</div>${Object.entries(CATS).map(([k, v]) => `<button class="${r.a === 'library' && r.b === k ? 'on' : ''}" data-go="#/library/${k}"><span class="sdot" style="background:var(--${k})"></span>${v}<span class="cnt">${S.items.filter(x => x.category === k).length}</span></button>`).join('')}
-    <div class="label">My shelf</div>${Object.entries(STATUS).map(([k, v]) => `<button data-shelf="${k}">${v}<span class="cnt">${S.items.filter(x => x.status === k).length}</span></button>`).join('')}</aside>
+  const r = route(), n = stackItems().length, ib = S.me?.pendingProposals ?? 0, own = isOwner();
+  const on = (k) => r.a === k || (k === 'library' && (r.a === 'c' || r.a === 'new'));
+  const count = (k) => (k === 'stack' && n ? n : k === 'inbox' && ib ? ib : 0);
+  const nav = [['home', 'Home'], ['library', 'Library'], ['stack', 'My current stack'], ...(own ? [['inbox', 'Inbox']] : []), ['access', own ? 'Access' : 'Account']];
+  const side = [['home', 'Home'], ['stack', 'My current stack'], ['peds', 'PEDs guide'], ...(own ? [['guides', 'How-to guides'], ['inbox', 'Review inbox']] : []), ['access', own ? 'Access and AI' : 'Account']];
+  const btn = ([k, l]) => `<button class="${on(k) ? 'on' : ''}" ${on(k) ? 'aria-current="page"' : ''} data-go="#/${k}">${icon(k)}<span>${l}</span>${count(k) ? `<span class="badge">${count(k)}</span>` : ''}</button>`;
+  return `<header class="topbar"><button class="brand" data-go="#/home">Wellness Hub<small>${esc(sub)}</small></button><button class="iconbtn" data-go="#/library" aria-label="Search the library">${icon('search')}</button></header>
+  <aside class="side">${side.map(btn).join('')}
+    <h2>Library</h2>${Object.entries(CATS).map(([k, v]) => `<button class="${r.a === 'library' && r.b === k ? 'on' : ''}" data-go="#/library/${k}"><i class="sdot" style="background:var(--${k})"></i><span>${v}</span><span class="cnt">${S.items.filter(x => x.category === k).length}</span></button>`).join('')}</aside>
   <main class="main" id="main">${inner}</main>
-  <nav class="tabbar" style="grid-template-columns:repeat(${nav.length},1fr)">${nav.map(([k, i, l]) => `<button class="${on(k) ? 'on' : ''}" data-go="#/${k}"><span class="ic">${i}</span>${l}${k === 'stack' && n ? `<span class="badge">${n}</span>` : ''}${k === 'inbox' && ib ? `<span class="badge" style="background:var(--amb)">${ib}</span>` : ''}</button>`).join('')}</nav>`;
+  <nav class="tabbar" style="--n:${nav.length}" aria-label="Main">${nav.map(btn).join('')}</nav>`;
 }
 function card(x) {
-  const ins = inStack(x.id);
-  return `<div class="card ccard" data-open="${esc(x.id)}"><div class="rowx"><div style="min-width:0"><div class="ctitle">${esc(x.name)}</div><div class="caka">${esc((x.aliases || []).slice(0, 3).join(' · ') || CATS[x.category])}</div></div>
-    <button class="add ${ins ? 'in' : ''}" data-toggle="${esc(x.id)}" aria-label="${ins ? 'Remove from' : 'Add to'} stack">${ins ? '✓' : '+'}</button></div>
-    <div class="cfor">${esc(x.summary || 'Profile not researched yet.')}</div>
-    <div class="meta">${x.status ? `<span class="st st-${x.status}">${STATUS[x.status]}</span>` : ''}<span class="ev" style="color:${EVCOL[x.evidence] || 'var(--muted)'}">${esc(x.evidence || '—')}</span>
-    ${x.researchOnly ? '<span class="m" style="color:var(--red)">research only</span>' : ''}${x.aaRatio ? `<span class="m">A:A ${esc(x.aaRatio)}</span>` : ''}${x.halfLife ? `<span class="m">t½ ${esc(x.halfLife)}</span>` : ''}${x.bestTime ? `<span class="m">${esc(x.bestTime)}</span>` : ''}${x.researchStatus === 'needs_research' ? '<span class="m" style="color:var(--amb)">needs research</span>' : ''}</div></div>`;
+  const facts = [x.evidence, x.halfLife && `Half-life ${x.halfLife}`, x.bestTime, x.researchOnly && 'Research only', x.researchStatus === 'needs_research' && 'Needs research'].filter(Boolean);
+  return `<article class="ccard ${inStack(x.id) ? 'in' : ''}"><div class="cart ${toneOf(x)}">${thumbOf(x)}</div><div class="cbody"><h3><a href="${hrefOf(x.id)}">${esc(x.name)}</a></h3>
+    <p>${esc(x.summary || 'Profile not researched yet.')}</p><ul class="cmeta">${facts.map(f => `<li>${esc(f)}</li>`).join('')}</ul></div>${addBtn(x.id)}</article>`;
 }
 
 // ---------------------------------------------------------------- screens
 function home() {
-  const goals = ['All', ...(S.me?.goals ?? [])], mine = S.items.filter(x => x.status === 'own');
-  const recent = [...S.items].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')).slice(0, 4);
-  const c = S.check?.counts;
+  const recent = [...S.items].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')).slice(0, 4), c = S.check?.counts, mine = stackItems();
   const hour = new Date().getHours(), greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-  return `<h1 class="h">${greet}, ${esc((S.me?.user?.name || '').split(' ')[0])}.</h1>
-  ${S.me?.unconfirmedStatuses ? `<div class="banner bg-blu" data-go="#/shelf" style="cursor:pointer"><b>Check your shelf (${S.me.unconfirmedStatuses})</b><br>I pre-filled what you own or used to own from your protocol. Tap to confirm or fix.</div>` : ''}
-  <div class="search">⌕<input id="q" placeholder="Search ${S.items.length} compounds, goals, side effects…" value="${esc(S.q)}" enterkeyhint="search"></div>
-  <div class="homegrid"><div>
-  <div class="label" style="margin-top:0">Browse by goal</div><div class="chips">${goals.map(g => `<button class="chip ${S.goal === g ? 'on' : ''}" data-goal="${esc(g)}">${esc(g)}</button>`).join('')}</div>
-  <div class="label">Tabs</div><div class="cats">${Object.entries(CATS).map(([k, v], i) => `<button class="cat ${i === 4 ? 'wide' : ''}" style="background:var(--${k})" data-go="#/library/${k}"><b>${v}</b><span>${S.items.filter(x => x.category === k).length} profiles</span></button>`).join('')}</div>
-  <div class="label">Recently updated</div><div class="list">${recent.map(card).join('')}</div>
-  </div><div>
-  <div class="label" style="margin-top:0">My shelf</div><div class="shelf">${Object.entries(STATUS).map(([k, v]) => `<button data-shelf="${k}"><b>${S.items.filter(x => x.status === k).length}</b><span>${v}</span></button>`).join('')}</div>
-  <div class="label">Current stack${S.stack?.goal ? ' · ' + esc(S.stack.goal) : ''}</div>
-  <div class="card ccard" data-go="#/stack"><div class="ctitle">${S.stack?.items.length || 0} compounds</div>
-    ${c ? `<div class="sum" style="margin:6px 0 0">${pills(c)}</div>` : `<div class="cfor" style="margin:4px 0 0">${S.stack?.items.length ? 'Open to run the checks.' : 'Tap + on any compound to start.'}</div>`}</div>
-  ${isOwner() ? `<div class="label">Waiting for your review</div><div class="card ccard" data-go="#/inbox"><div class="ctitle">${S.me.pendingProposals} AI / editor drafts</div><div class="cfor" style="margin:4px 0 0">${S.me.pendingProposals ? 'Approve or reject in the inbox.' : 'All clear.'}</div></div>` : ''}
-  ${mine.length ? `<div class="label">I own</div><div class="chips" style="flex-wrap:wrap">${mine.slice(0, 24).map(x => `<button class="chip" data-open="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>` : ''}
-  <div class="label">Visual reference</div>
-  <div class="card ccard ped-homecard" data-go="#/peds"><div class="rowx"><span class="ped-home-ic">◈</span><div style="min-width:0"><div class="ctitle">Visual PEDs Overview</div><div class="caka">Families · strength chart · stacks · side-effect meds · never-mix</div></div><span class="ped-home-arr">→</span></div></div>
-  ${isOwner() ? '<div class="label">Guides</div><button class="btn ghost" style="width:100%" data-go="#/guides">Reconstitution, injection, storage, dose math →</button>' : ''}
-  </div></div>`;
+  const kinds = { peptides: 'vial', supplements: 'jar', medications: 'bottle', trt: 'vial', derm: 'pump' };
+  return `<h1 class="h">${greet}, ${esc((S.me?.user?.name || '').split(' ')[0])}</h1>
+  <section class="strip"><div class="strip-h"><h2>My current stack</h2><a class="btn ghost small" href="#/stack">Open stack</a></div>${rack(mine, 'Nothing here yet. Tap + on any compound to put it on the shelf.')}${c && mine.length ? `<div class="sum">${pills(c)}</div>` : ''}</section>
+  <div class="search">${icon('search')}<input id="q" aria-label="Search the library" placeholder="Search ${S.items.length} compounds, goals, side effects" value="${esc(S.q)}" enterkeyhint="search"></div>
+  <div class="cats">${Object.entries(CATS).map(([k, v]) => `<button class="cat t-${k}" data-go="#/library/${k}"><b>${v}</b><span>${((n) => `${n} ${n === 1 ? 'profile' : 'profiles'}`)(S.items.filter(x => x.category === k).length)}</span>${pack(kinds[k], '', 'var(--ink)')}</button>`).join('')}</div>
+  <button class="pedpromo t-test" data-go="#/peds"><span><b>PEDs guide</b><span>Families, strength, side effects and what never to mix, drawn from the molecules up.</span></span>${mol('trenbolone')}</button>
+  <div class="homegrid"><section><h2>Browse by goal</h2><div class="chips wrap">${(S.me?.goals ?? []).map(g => `<button class="chip" data-goal="${esc(g)}">${esc(g)}</button>`).join('')}</div>
+    ${isOwner() ? `<h2>For you to do</h2><a class="todo" href="#/inbox"><b>${S.me.pendingProposals || 'No'} draft${S.me.pendingProposals === 1 ? '' : 's'} to review</b><span>${S.me.pendingProposals ? 'From your AI tools and editors.' : 'All clear.'}</span></a><a class="todo" href="#/guides"><b>How-to guides</b><span>Reconstitution, injection, storage, dose math.</span></a>` : ''}</section>
+  <section><h2>Recently updated</h2><div class="list">${recent.map(card).join('')}</div></section></div>`;
 }
-const pills = (c) => `${c.red ? `<span class="pill p-red">● ${c.red} don't</span>` : ''}${c.amb ? `<span class="pill p-amb">● ${c.amb} careful</span>` : ''}${c.blu ? `<span class="pill p-blu">● ${c.blu} timing</span>` : ''}${c.grn ? `<span class="pill p-grn">● ${c.grn} good</span>` : ''}${!c.red && !c.amb && !c.blu && !c.grn ? '<span class="pill" style="background:var(--line2)">No known rules — not the same as safe</span>' : ''}`;
+const pills = (c) => `${c.red ? `<span class="pill p-red">${c.red} don’t mix</span>` : ''}${c.amb ? `<span class="pill p-amb">${c.amb} careful</span>` : ''}${c.blu ? `<span class="pill p-blu">${c.blu} timing</span>` : ''}${c.grn ? `<span class="pill p-grn">${c.grn} work well</span>` : ''}${!c.red && !c.amb && !c.blu && !c.grn ? '<span class="pill">No known rules, which is not the same as safe</span>' : ''}`;
 
 function library(cat) {
   const words = S.q.toLowerCase().split(/\s+/).filter(Boolean);
   let list = S.items;
   if (cat && CATS[cat] && !words.length) list = list.filter(x => x.category === cat);
-  if (S.filter !== 'all') list = list.filter(x => x.status === S.filter);
   if (S.goal !== 'All') list = list.filter(x => (x.goals || []).includes(S.goal));
   if (words.length) list = list.filter(x => { const h = [x.name, ...(x.aliases || []), x.summary, (x.goals || []).join(' '), x.pedClass || ''].join(' ').toLowerCase(); return words.every(w => h.includes(w)); });
-  const pedBanner = cat === 'trt' && !words.length
-    ? `<div class="ped-banner" data-go="#/peds"><div class="ped-banner-ic">◈</div><div class="ped-banner-body"><b>New to PEDs? Open the Visual PEDs Overview</b><span>Types, strength chart, pairings, side-effect medicines &amp; never-mix guide →</span></div></div>`
-    : '';
-  return `<div class="cattabs">${Object.entries(CATS).map(([k, v]) => `<button class="ctab ${cat === k && !words.length ? 'on' : ''}" data-go="#/library/${k}">${v}</button>`).join('')}</div>
+  const pedBanner = cat === 'trt' && !words.length ? `<button class="pedpromo t-test" data-go="#/peds"><span><b>PEDs guide</b><span>Families, strength, side effects and what never to mix.</span></span>${mol('trenbolone')}</button>` : '';
+  return `<div class="cattabs" data-keep="cattabs">${Object.entries(CATS).map(([k, v]) => `<button class="ctab ${cat === k && !words.length ? 'on' : ''}" style="--c:var(--${k})" data-go="#/library/${k}">${v}</button>`).join('')}</div>
+  <div class="search">${icon('search')}<input id="q" aria-label="Search the library" placeholder="Search every tab" value="${esc(S.q)}" enterkeyhint="search">${S.q ? `<button class="x" data-clearq aria-label="Clear search">${icon('close')}</button>` : ''}</div>
+  <div class="chips" data-keep="goals">${['All', ...(S.me?.goals ?? [])].map(g => `<button class="chip ${S.goal === g ? 'on' : ''}" aria-pressed="${S.goal === g}" data-goal="${esc(g)}">${g === 'All' ? 'Any goal' : esc(g)}</button>`).join('')}</div>
   ${pedBanner}
-  <div class="search">⌕<input id="q" placeholder="Search all tabs…" value="${esc(S.q)}" enterkeyhint="search">${S.q ? '<button class="x" data-clearq>✕</button>' : ''}</div>
-  <div class="chips" style="margin-bottom:8px">${['all', ...Object.keys(STATUS)].map(s => `<button class="chip ${S.filter === s ? 'on' : ''}" data-filter="${s}">${s === 'all' ? 'All' : STATUS[s]}</button>`).join('')}</div>
-  <div class="chips" style="margin-bottom:10px">${['All', ...(S.me?.goals ?? [])].map(g => `<button class="chip ${S.goal === g ? 'on' : ''}" data-goal="${esc(g)}">${g === 'All' ? 'Any goal' : esc(g)}</button>`).join('')}</div>
-  <div class="hint" style="margin-bottom:8px">${list.length} ${words.length ? 'matches across all tabs' : 'profiles'}${canPropose() ? ` · <a href="#/new">+ add a compound</a>` : ''}</div>
-  <div class="grid2 list">${list.map(card).join('') || '<div class="empty">Nothing matches these filters.</div>'}</div>`;
+  <div class="listhead"><span>${list.length} ${words.length ? (list.length === 1 ? 'match' : 'matches') + ' across every tab' : list.length === 1 ? 'profile' : 'profiles'}</span>${canPropose() ? '<a href="#/new">Add a compound</a>' : ''}</div>
+  <div class="grid2 list">${list.map(card).join('') || '<div class="empty">Nothing matches. Clear the search or pick another goal.</div>'}</div>`;
 }
 
 // ---- labs & tracking + cycle blocks (2026-12-08)
-const BASIS_LABEL = { label: 'LABEL', trial: 'TRIAL', community: 'COMMUNITY', expected: 'EXPECTED' };
+const BASIS_LABEL = { label: 'Label', trial: 'Trial', community: 'Community', expected: 'Expected' };
 const ARROW = { up: '↑', down: '↓', either: '↕' };
 const CYCLE_LABEL = { continuous: 'Can run continuously', cycled: 'Run in cycles', course: 'Fixed course, then stop', 'as-needed': 'Take as needed', unknown: 'Not established' };
 const CONT_LABEL = { yes: 'Yes', no: 'No', 'with caveats': 'Yes, with caveats', unknown: 'Unknown' };
@@ -277,7 +293,7 @@ function labsSection(x) {
     ${block('Biometrics to track', markerRows(l.biometrics || [], 'metric', 'bio'))}
     ${(l.baseline || []).length || l.retest ? `<div class="card lb"><div class="label" style="margin-top:0">What to test &amp; when</div>${(l.baseline || []).length ? `<b class="lb-h">Before you start</b>${ul(l.baseline)}` : ''}${l.retest ? `<b class="lb-h">Recheck</b><p class="lb-p">${esc(l.retest)}</p>` : ''}</div>` : ''}
     ${wk.length ? `<div class="${wkCls}">${wk.map(([t, a, cls]) => `<div class="card lb ${cls}"><div class="label" style="margin-top:0">${t}</div>${ul(a)}</div>`).join('')}</div>` : ''}
-    <p class="hint" style="margin-top:8px">↑ raises · ↓ lowers · ↕ can move either way · Normal (Standard) = lab reference · Ideal = optimal target · Acceptable = reasonable on compound · Needs attention = act/adjust · LABEL = prescribing info · TRIAL = human trial · COMMUNITY = practice · EXPECTED = mechanism.</p></section>`;
+    <ul class="keys">${[['↑', 'raises'], ['↓', 'lowers'], ['↕', 'can move either way'], ['Normal', 'lab reference'], ['Ideal', 'best target'], ['Acceptable', 'reasonable on the compound'], ['Needs attention', 'act or adjust'], ['Label', 'prescribing info'], ['Trial', 'human trial'], ['Community', 'practice'], ['Expected', 'from how it works']].map(([k, v]) => `<li><b>${k}</b> ${v}</li>`).join('')}</ul></section>`;
 }
 function cycleSection(x) {
   const c = x.cycle || {}, q = x.quick || {};
@@ -304,12 +320,6 @@ function pedSection(x) {
   const p = x.ped;
   if (!hasPed(p)) return '';
   const hasRatio = p.anabolic != null && p.androgenic != null;
-  const pedPct = (v) => {
-    const n = Math.max(0, Number(v) || 0);
-    if (n === 0) return 0;
-    return Math.min(100, Math.max(4, (Math.log10(1 + n / 10) / Math.log10(201)) * 100));
-  };
-  const refPct = ((Math.log10(1 + 100 / 10) / Math.log10(201)) * 100).toFixed(1);
   const traits = [
     ['Aromatization', p.aromatizes],
     ['5α-Reduction', p.fiveAlpha],
@@ -327,11 +337,7 @@ function pedSection(x) {
       </div>
       ${p.class ? `<span class="ped-cls">${esc(p.class)}</span>` : ''}
     </div>
-    ${hasRatio ? `<div class="ped-bars">
-      <div class="ped-brow"><span class="ped-blbl">Anabolic</span><div class="ped-track"><div class="ped-ref" style="left:${refPct}%"></div><div class="ped-fill ana" style="width:${pedPct(p.anabolic).toFixed(1)}%"></div></div><b class="ped-bval">${esc(fmt(p.anabolic))}</b></div>
-      <div class="ped-brow"><span class="ped-blbl">Androgenic</span><div class="ped-track"><div class="ped-ref" style="left:${refPct}%"></div><div class="ped-fill and" style="width:${pedPct(p.androgenic).toFixed(1)}%"></div></div><b class="ped-bval">${esc(fmt(p.androgenic))}</b></div>
-      <div class="ped-scale"><span></span><div class="ped-scale-in"><span>0</span><span class="ped-reflbl" style="left:${refPct}%">Test = 100</span><span>2000+</span></div><span></span></div>
-    </div>` : ''}
+    ${hasRatio ? pedBars(p, pedRouteGrp(x) === 'sarm') : ''}
     ${p.ratioNote ? `<p class="ped-rnote">${esc(p.ratioNote)}</p>` : ''}
     ${traits.length ? `<div class="ped-traits">${traits.map(([k, v]) => `<div class="ped-trait"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div>` : ''}
   </div>` : '';
@@ -345,17 +351,17 @@ function pedSection(x) {
   </div>` : '';
   const neverMixCard = (p.neverMix || []).length ? `<div class="card lb ped-never">
     <div class="label" style="margin-top:0;color:var(--red)">Never mix with</div>
-    ${p.neverMix.map(it => `<div class="pair bg-red"><span class="tg">DON'T</span><div><b>${link(it.compound, it.id)}</b>${esc(it.why)}</div></div>`).join('')}
+    ${p.neverMix.map(it => `<div class="pair bg-red"><span class="tg">Don’t</span><div><b>${link(it.compound, it.id)}</b>${esc(it.why)}</div></div>`).join('')}
   </div>` : '';
   const extraCard = (p.extraNotes || []).length ? `<div class="card lb">
     <div class="label" style="margin-top:0">Additional forum &amp; harm-reduction intel</div>
     <ul class="b">${p.extraNotes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>
   </div>` : '';
-  return `<section class="psec" id="sec-PEDprofile"><div class="ped-sec-hd"><h2>PED profile</h2><a class="ped-backlink" href="#/peds">← Visual PEDs Overview</a></div>${pharmCard}${pairingsCard}${ancillariesCard}${neverMixCard}${extraCard}</section>`;
+  return `<section class="psec" id="sec-PEDprofile"><div class="ped-sec-hd"><h2>PED profile</h2><a class="ped-backlink" href="#/peds">Compare in the PEDs guide</a></div>${pharmCard}${pairingsCard}${ancillariesCard}${neverMixCard}${extraCard}</section>`;
 }
 
 function profileView(x) {
-  const col = `var(--${x.category})`, ins = inStack(x.id), q = x.quick || {}, rng = x.dosing?.range;
+  const q = x.quick || {}, rng = x.dosing?.range;
   const facts = `<div class="facts"><div class="fact"><span>Half-life</span><b>${esc(q.halfLife || '—')}</b></div><div class="fact"><span>Route</span><b>${esc(q.route || '—')}</b></div><div class="fact"><span>Best time</span><b>${esc(q.bestTime || '—')}</b></div><div class="fact"><span>Typical dose</span><b>${esc(q.typicalDose || '—')}</b></div><div class="fact"><span>Evidence</span><b style="color:${EVCOL[x.evidence] || 'inherit'}">${esc(x.evidence || '—')}</b></div><div class="fact"><span>Cycle</span><b>${esc(q.cycle || '—')}</b></div>${x.ped?.anabolic != null && x.ped?.androgenic != null ? `<div class="fact" style="grid-column:1/-1"><span>Anabolic : Androgenic</span><b>${esc(fmt(x.ped.anabolic))} : ${esc(fmt(x.ped.androgenic))}</b></div>` : ''}${q.storage ? `<div class="fact" style="grid-column:1/-1"><span>Storage</span><b>${esc(q.storage)}</b></div>` : ''}</div>`;
   const sec = x.sections || {}; const secNames = { mechanism: 'How it works', whatToExpect: 'What to expect', science: 'What the science shows', reports: 'What people report', dosingDetail: 'Dosing detail', stacking: 'Stacking', faq: 'Common questions' };
   const rules = x.rules || [];
@@ -365,21 +371,20 @@ function profileView(x) {
   const max = span.length ? Math.max(...span) * 1.25 : 0, pos = (v) => (max ? Math.min(96, (v / max) * 100) : 0);
   const ptabs = ['Overview', ...(hasPed(x.ped) ? ['PED profile'] : []), 'Timing', 'Dosing', 'Cycle', 'Labs', 'Pairing', 'Safety', 'Deep read', 'My notes', 'Sources'];
   return `<div class="profgrid"><div>
-  <div class="phero" style="background:${col}"><span class="pill-w">${CATS[x.category]}</span>${x.researchOnly ? '<span class="pill-w">No approved human use</span>' : ''}
-    <h1>${esc(x.name)}</h1><div class="caka">${esc((x.aliases || []).join(' · '))}</div><p>${esc(x.summary || 'Not researched yet.')}</p>
-    <div class="statusseg">${Object.entries(STATUS).map(([k, v]) => `<button class="${x.status === k ? 'on' : ''}" data-status="${k}">${v}</button>`).join('')}${x.status ? '<button data-status="">Clear</button>' : ''}</div></div>
+  <div class="phero ${toneOf(x)}"><div class="phero-art">${artOf(x)}</div><div class="phero-t"><span class="phero-k">${CATS[x.category]}${x.researchOnly ? ', no approved human use' : ''}</span>
+    <h1>${esc(x.name)}</h1><div class="caka">${esc((x.aliases || []).join(', '))}</div><p>${esc(x.summary || 'Not researched yet.')}</p>${addWide(x.id)}</div></div>
   <div class="inlinefacts">${facts}</div>
   <div class="ptabs">${ptabs.map(t => `<button data-jump="sec-${t.replace(/\s/g, '')}">${t}</button>`).join('')}</div>
-  ${x.researchStatus !== 'complete' ? `<div class="banner bg-amb">${x.researchStatus === 'needs_research' ? 'Thin profile: key facts are missing.' : 'Partly researched: some fields are empty.'} ${S.me?.researchReady && canPropose() ? '<a href="#" data-research>Research it with AI →</a>' : 'Ask any connected AI to “research this into the hub”.'}</div>` : ''}
+  ${x.researchStatus !== 'complete' ? `<div class="banner bg-amb">${x.researchStatus === 'needs_research' ? 'Thin profile: key facts are missing.' : 'Partly researched: some fields are empty.'} ${S.me?.researchReady && canPropose() ? '<a href="#" data-research>Research it with AI</a>' : 'Ask any connected AI to “research this into the hub”.'}</div>` : ''}
   <section class="psec" id="sec-Overview"><h2>What it’s for</h2><div class="chips" style="flex-wrap:wrap;margin-bottom:8px">${(x.goals || []).map(g => `<span class="chip">${esc(g)}</span>`).join('')}</div>
     ${(x.useCases || []).map(u => `<div class="note"><b>${u.kind === 'skip' ? 'Skip it when' : 'Use it when'}</b>${esc(u.text.replace(/^(use it when|skip it when)[:,]?\s*/i, ''))}</div>`).join('') || '<p class="hint">No use cases written yet.</p>'}</section>
   ${pedSection(x)}
-  <section class="psec" id="sec-Timing"><h2>When to take it</h2><div class="clock">${SLOTS.map(([k, i, l]) => `<div class="${(x.slots || []).includes(k) ? 'hit' : ''}"><i>${i}</i>${l}</div>`).join('')}</div>
+  <section class="psec" id="sec-Timing"><h2>When to take it</h2><div class="clock">${SLOTS.map(([k, l]) => `<div class="${(x.slots || []).includes(k) ? 'hit' : ''}">${icon(k)}${l}</div>`).join('')}</div>
     <p style="font-size:14px">${esc([x.fasted ? `Take ${x.fasted}.` : '', x.timingNotes].filter(Boolean).join(' ') || 'No timing guidance yet.')}</p></section>
   <section class="psec" id="sec-Dosing"><h2>Dosing &amp; protocols</h2>
     ${span.length ? `<div class="range"><div class="rbar">${rng.low != null ? `<div class="rmark" style="left:${pos(rng.low)}%"></div>` : ''}${rng.typical != null ? `<div class="rmark" style="left:${pos(rng.typical)}%;width:3px"></div>` : ''}${rng.high != null ? `<div class="rmark" style="left:${pos(rng.high)}%"></div>` : ''}</div><div class="rlabels"><span>${rng.low != null ? 'low ' + fmt(rng.low) + ' ' + esc(rng.unit) : ''}</span><span>${rng.typical != null ? 'typical ' + fmt(rng.typical) + ' ' + esc(rng.unit) : ''}</span><span>${rng.high != null ? 'high ' + fmt(rng.high) + ' ' + esc(rng.unit) : ''}</span></div></div>` : ''}
-    <div class="card" style="margin-top:10px">${(x.dosing?.protocols || []).map(p => `<div class="proto"><b>${esc(p.name || 'Protocol')}</b><span class="src ${p.tier}">${p.tier.toUpperCase()}</span><small>${esc(p.detail)}</small></div>`).join('') || '<p class="hint" style="margin:0">No protocols recorded.</p>'}</div>
-    <p class="hint" style="margin-top:6px">LABEL = approved prescribing info · TRIAL = published human study · COMMUNITY = practice, not proof.</p></section>
+    <div class="card" style="margin-top:10px">${(x.dosing?.protocols || []).map(p => `<div class="proto"><b>${esc(p.name || 'Protocol')}</b><span class="src ${p.tier}">${esc(BASIS_LABEL[p.tier] || p.tier)}</span><small>${esc(p.detail)}</small></div>`).join('') || '<p class="hint" style="margin:0">No protocols recorded.</p>'}</div>
+    <p class="hint" style="margin-top:6px">Label = approved prescribing info. Trial = published human study. Community = practice, not proof.</p></section>
   ${cycleSection(x)}
   ${labsSection(x)}
   <section class="psec" id="sec-Pairing"><h2>Pairing</h2>${ruleHtml || '<p class="hint">No known pairing rules. “No rule” never means safe.</p>'}</section>
@@ -392,13 +397,13 @@ function profileView(x) {
       <div class="field"><label>What you noticed</label><textarea id="nbody" placeholder="Sleep deeper by week 2, mild water retention…"></textarea></div>
       <div class="btnrow"><div class="field" style="flex:1"><label>Dose</label><input id="ndose" placeholder="e.g. 1 mg nightly"></div><div class="field" style="flex:1"><label>Rating</label><select id="nrate"><option value="">—</option>${[5, 4, 3, 2, 1].map(r => `<option value="${r}">${'★'.repeat(r)}</option>`).join('')}</select></div></div>
       <button class="btn small" data-addnote>Save note</button><p class="hint">Private to you.</p></details></section>
-  <section class="psec" id="sec-Sources"><h2>Sources</h2><div class="card">${(x.sources || []).map(s => `<div class="cite"><span>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>` : esc(s.title)}${s.pmid ? ` · <a href="https://pubmed.ncbi.nlm.nih.gov/${esc(s.pmid)}/" target="_blank" rel="noopener noreferrer">PMID ${esc(s.pmid)}</a>` : ''}</span><span class="src ${esc(s.tier)}">${esc(s.tier.toUpperCase())}</span></div>`).join('') || '<p class="hint" style="margin:0">No sources yet.</p>'}
+  <section class="psec" id="sec-Sources"><h2>Sources</h2><div class="card">${(x.sources || []).map(s => `<div class="cite"><span>${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title)}</a>` : esc(s.title)}${s.pmid ? ` · <a href="https://pubmed.ncbi.nlm.nih.gov/${esc(s.pmid)}/" target="_blank" rel="noopener noreferrer">PMID ${esc(s.pmid)}</a>` : ''}</span><span class="src ${esc(s.tier)}">${esc(s.tier)}</span></div>`).join('') || '<p class="hint" style="margin:0">No sources yet.</p>'}
     <div class="cite hint"><span>Version ${x.version} · updated ${ago(x.updatedAt)}${x.updatedBy ? ' by ' + esc(x.updatedBy.split(':').slice(2).join(':') || x.updatedBy) : ''}</span><a href="#" data-history>History</a></div></div>
     <div id="hist"></div>
     ${canPropose() ? `<div class="btnrow" style="margin-top:10px"><button class="btn ghost small" data-edit>${isOwner() ? 'Edit profile' : 'Suggest an edit'}</button>${isOwner() ? '<button class="btn ghost small" data-hide>Hide from library</button>' : ''}</div>` : ''}</section>
-  <div class="cta"><button class="btn ${ins ? 'ghost' : ''}" data-toggle="${esc(x.id)}">${ins ? '✓ In your stack' : '+ Add to stack'}</button><button class="btn ghost" style="flex:none" data-go="#/stack">◎ Stack</button></div>
-  </div><div class="rail">${facts}<button class="btn ${ins ? 'ghost' : ''}" style="width:100%" data-toggle="${esc(x.id)}">${ins ? '✓ In your stack' : '+ Add to stack'}</button>
-    ${(x.safety?.monitor || []).length || hasLabs(x.labs) ? `<div class="card" style="margin-top:10px"><div class="label" style="margin-top:0">Labs to watch</div>${(x.safety?.monitor || []).length ? `<div class="meta">${x.safety.monitor.map(m => `<span class="m">${esc(m)}</span>`).join('')}</div>` : ''}${hasLabs(x.labs) ? '<button class="btn ghost small" style="width:100%;margin-top:8px" data-jump="sec-Labs">Full ranges &amp; how to track ↓</button>' : ''}</div>` : ''}</div></div>`;
+  <div class="cta">${addWide(x.id)}<a class="btn ghost" href="#/stack">Open stack</a></div>
+  </div><div class="rail">${facts}
+    ${(x.safety?.monitor || []).length || hasLabs(x.labs) ? `<div class="card" style="margin-top:10px"><div class="label" style="margin-top:0">Labs to watch</div>${(x.safety?.monitor || []).length ? `<div class="meta">${x.safety.monitor.map(m => `<span class="m">${esc(m)}</span>`).join('')}</div>` : ''}${hasLabs(x.labs) ? '<button class="btn ghost small" style="width:100%;margin-top:8px" data-jump="sec-Labs">Full ranges and how to track</button>' : ''}</div>` : ''}</div></div>`;
 }
 
 // ---- edit form (owner edits directly; editor's edit becomes a proposal)
@@ -496,7 +501,7 @@ function editView(x) {
   ${f('e_use', 'Use cases (one per line; start a line with "skip:" for when to skip)', (x.useCases || []).map(u => (u.kind === 'skip' ? 'skip: ' : '') + u.text).join('\n'), 3)}
   <div class="field"><label>Evidence</label><select id="e_ev">${['Label', 'Strong trials', 'Trials', 'Early human', 'Animal', 'Anecdotal'].map(e => `<option ${x.evidence === e ? 'selected' : ''}>${e}</option>`).join('')}</select> <label style="display:inline;text-transform:none;font:13px var(--sans)"><input type="checkbox" id="e_ro" ${x.researchOnly ? 'checked' : ''}> No approved human use</label></div>
   <div class="grid2">${f('e_hl', 'Half-life', q.halfLife)}${f('e_route', 'Route', q.route)}${f('e_bt', 'Best time', q.bestTime)}${f('e_td', 'Typical dose', q.typicalDose)}${f('e_cy', 'Cycle', q.cycle)}${f('e_sto', 'Storage', q.storage)}</div>
-  <div class="field"><label>Time slots</label><div class="chips" style="flex-wrap:wrap">${SLOTS.map(([k, , l]) => `<label class="chip"><input type="checkbox" class="e_slot" value="${k}" ${(x.slots || []).includes(k) ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>
+  <div class="field"><label>Time slots</label><div class="chips" style="flex-wrap:wrap">${SLOTS.map(([k, l]) => `<label class="chip"><input type="checkbox" class="e_slot" value="${k}" ${(x.slots || []).includes(k) ? 'checked' : ''}> ${l}</label>`).join('')}</div></div>
   <div class="field"><label>Fasting</label><select id="e_fast">${['', 'fasted', 'with food', 'either'].map(v => `<option ${x.fasted === v ? 'selected' : ''} value="${v}">${v || '—'}</option>`).join('')}</select></div>
   ${f('e_tn', 'Timing notes', x.timingNotes, 2)}
   <div class="grid2">${f('e_rl', 'Dose low', r.low ?? '')}${f('e_rt', 'Dose typical', r.typical ?? '')}${f('e_rh', 'Dose high', r.high ?? '')}${f('e_ru', 'Unit', r.unit ?? '')}</div>
@@ -560,25 +565,27 @@ function newView() {
 }
 
 function stackView() {
-  const st = S.stack, items = (st?.items || []).map(i => ({ ...i, c: S.byId[i.id] })).filter(i => i.c);
-  const ch = S.check, sched = {};
-  for (const i of items) { const s = i.slot || i.c.slots?.[0] || 'any'; (sched[s] ??= []).push(i); }
+  const st = S.stack, items = stackItems(), ch = S.check, red = (ch?.rules || []).filter(x => x.tier === 'red').length, sched = {};
+  for (const i of items) { const s = i.slot || i.c.slots?.[0] || 'any'; (sched[SLOTS.some(([k]) => k === s) ? s : 'any'] ??= []).push(i); }
   const goalFit = { Recomp: ['Fat loss', 'Muscle'] }[st?.goal] ?? [st?.goal];
-  const sugg = S.items.filter(x => !inStack(x.id) && (x.goals || []).some(g => goalFit.includes(g))).sort((a, b) => (b.status === 'own') - (a.status === 'own')).slice(0, 4);
-  return `<div class="stackgrid"><div>
-  <div class="rowx" style="margin-bottom:4px"><h1 class="h" style="margin:0;flex:1">${esc(st?.name || 'My stack')}</h1>${S.stacks.length > 1 ? `<select id="pickstack">${S.stacks.map(s => `<option value="${s.id}" ${s.id === st?.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}</div>
-  <div class="label">Goal</div><div class="chips">${GOAL_STACKS.map(g => `<button class="chip ${st?.goal === g ? 'on' : ''}" data-sgoal="${esc(g)}">${esc(g)}</button>`).join('')}</div>
-  <div class="label">Daily schedule · ${items.length} compounds</div>
-  ${items.length ? SLOTS.filter(([k]) => sched[k]).map(([k, i, l]) => `<div class="slot"><h3>${i} ${l}</h3>${sched[k].map(it => `<div class="sitem"><span class="cdot" style="background:var(--${it.c.category})"></span><div class="grow"><a href="#/c/${esc(it.id)}"><b>${esc(it.c.name)}</b></a><input data-dose="${esc(it.id)}" value="${esc(it.dose)}" placeholder="planned dose · typical ${esc(it.c.typicalDose || '?')}"></div><button class="x" data-toggle="${esc(it.id)}" aria-label="Remove">✕</button></div>`).join('')}</div>`).join('') : '<div class="card empty">Empty. Tap + on any compound in the library.</div>'}
-  ${sugg.length ? `<div class="label">Fits “${esc(st?.goal || '')}” · not in this stack</div>${sugg.map(x => `<div class="sitem"><span class="cdot" style="background:var(--${x.category})"></span><div class="grow"><a href="#/c/${esc(x.id)}"><b>${esc(x.name)}</b></a><br><span class="hint">${esc(x.evidence)}${x.status ? ' · ' + STATUS[x.status] : ''}</span></div><button class="add" style="width:30px;height:30px" data-toggle="${esc(x.id)}">+</button></div>`).join('')}` : ''}
-  <div class="btnrow" style="margin-top:12px"><button class="btn ghost small" data-newstack>Save as new stack</button>${S.stacks.length > 1 ? '<button class="btn ghost small" data-delstack>Delete this stack</button>' : ''}</div>
+  const sugg = S.items.filter(x => !inStack(x.id) && (x.goals || []).some(g => goalFit.includes(g))).slice(0, 4);
+  return `<div class="strip-h"><h1 class="h">My current stack</h1>${S.stacks.length > 1 ? `<select id="pickstack" aria-label="Switch stack">${S.stacks.map(s => `<option value="${esc(s.id)}" ${s.id === st?.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}</div>
+  <section class="strip big">${rack(items, 'Your shelf is empty. Tap + on any compound you are taking and it lands here.')}
+    ${items.length ? '' : '<div class="btnrow"><a class="btn" href="#/library/peptides">Browse the library</a><a class="btn ghost" href="#/peds">Open the PEDs guide</a></div>'}</section>
+  ${red ? `<button class="alert" data-jump="checks"><b>${red === 1 ? '1 pair here should not be mixed' : `${red} pairs here should not be mixed`}</b><span>See checks</span></button>` : ''}
+  <div class="stackgrid"><div>
+  <h2>${items.length ? `${items.length} compound${items.length === 1 ? '' : 's'} by time of day` : 'Your day'}</h2>
+  ${items.length ? `<div class="day">${SLOTS.filter(([k]) => sched[k]).map(([k, l]) => `<section class="slot"><h3>${icon(k)}${l}</h3>${sched[k].map(it => `<div class="sitem"><span class="mini ${toneOf(it.c)}">${thumbOf(it.c)}</span><div class="grow"><a href="${hrefOf(it.id)}">${esc(it.c.name)}</a><input data-dose="${esc(it.id)}" aria-label="Dose for ${esc(it.c.name)}" value="${esc(it.dose)}" placeholder="Your dose${it.c.typicalDose ? `, typical ${esc(it.c.typicalDose)}` : ''}"></div><button class="x" data-toggle="${esc(it.id)}" aria-label="Remove ${esc(it.c.name)} from my current stack">${icon('close')}</button></div>`).join('')}</section>`).join('')}</div>` : '<p class="hint">Compounds sort themselves into morning, training, meals and bedtime once you add them.</p>'}
   </div><div>
-  <div class="label" style="margin-top:0">Live checks · instant, no AI</div>
-  ${ch ? `<div class="sum">${pills(ch.counts)}</div>${ch.rules.map(r => `<div class="pair bg-${r.tier}"><span class="tg">${TIER[r.tier]}</span><div><b>${esc([r.aName, r.bName || r.bLabel].filter(Boolean).join(' + '))} · ${esc(r.title)}${r.personal ? ' · <i>your rule</i>' : ''}</b>${esc(r.why)}${r.fix ? `<br><i>${esc(r.fix)}</i>` : ''}</div></div>`).join('')}
-    ${ch.monitor.length ? `<div class="label">Labs to watch for this stack</div><div class="meta">${ch.monitor.map(m => `<span class="m">${esc(m)}</span>`).join('')}</div>` : ''}` : items.length ? '<p class="hint"><span class="spin"></span>Checking…</p>' : '<p class="hint">Add compounds to see warnings.</p>'}
-  <div class="btnrow" style="margin-top:14px"><button class="btn ai" data-assess ${!items.length || S.busy.assess ? 'disabled' : ''}>${S.busy.assess ? '<span class="spin"></span>AI is reviewing…' : '✦ Assess with AI'}</button></div>
-  ${!S.me?.aiReady ? '<p class="hint">AI review switches on once the Claude API key is added (see Access). The checks above work without it.</p>' : S.busy.assess ? '<p class="hint">Usually 1–2 minutes. Keep this screen open.</p>' : ''}
+  <h2 id="checks">Checks</h2>
+  ${ch ? `<div class="sum">${pills(ch.counts)}</div>${ch.rules.map(r => `<div class="pair bg-${r.tier}"><span class="tg">${TIER[r.tier]}</span><div><b>${esc([r.aName, r.bName || r.bLabel].filter(Boolean).join(' + '))}: ${esc(r.title)}${r.personal ? ' <i>(your rule)</i>' : ''}</b>${esc(r.why)}${r.fix ? `<br><i>${esc(r.fix)}</i>` : ''}</div></div>`).join('')}
+    ${ch.monitor.length ? `<h2>Labs to watch</h2><div class="meta">${ch.monitor.map(m => `<span class="m">${esc(m)}</span>`).join('')}</div>` : ''}` : items.length ? '<p class="hint"><span class="spin"></span>Checking…</p>' : '<p class="hint">Warnings and good pairings show up here.</p>'}
+  <div class="btnrow" style="margin-top:16px"><button class="btn" data-assess ${!items.length || S.busy.assess ? 'disabled' : ''}>${S.busy.assess ? '<span class="spin"></span>AI is reviewing…' : 'Assess with AI'}</button></div>
+  ${!S.me?.aiReady ? '<p class="hint">AI review switches on once an AI key is connected (see Access). The checks above work without it.</p>' : S.busy.assess ? '<p class="hint">Usually 1–2 minutes. Keep this screen open.</p>' : ''}
   ${S.review ? reviewView(S.review) : ''}
+  <h2>Goal</h2><div class="chips wrap">${GOAL_STACKS.map(g => `<button class="chip ${st?.goal === g ? 'on' : ''}" aria-pressed="${st?.goal === g}" data-sgoal="${esc(g)}">${esc(g)}</button>`).join('')}</div>
+  ${sugg.length ? `<h2>Others tagged ${esc((st?.goal || '').toLowerCase())}</h2>${sugg.map(x => `<div class="sitem"><span class="mini ${toneOf(x)}">${thumbOf(x)}</span><div class="grow"><a href="${hrefOf(x.id)}">${esc(x.name)}</a><small>${esc(x.evidence || '')}</small></div>${addBtn(x.id)}</div>`).join('')}` : ''}
+  <div class="btnrow" style="margin-top:20px"><button class="btn ghost small" data-newstack>Save a copy as a new stack</button>${S.stacks.length > 1 ? '<button class="btn ghost small" data-delstack>Delete this stack</button>' : ''}</div>
   </div></div>`;
 }
 function reviewView(rv) {
@@ -588,12 +595,12 @@ function reviewView(rv) {
   const g = rv.second;
   return `<div class="aibox"><span class="hint">${esc(p.by)} · ${esc(p.model)} · ${ago(rv.at)} · goal ${esc(rv.goal)}</span>
   <h2>${V[r.verdict] || 'Review'}</h2><p style="margin:0;color:var(--ink2)">${esc(r.headline)}</p>
-  ${r.highRisk ? `<div class="pair bg-red" style="margin-top:8px"><span class="tg">HIGH RISK</span><div>${esc(r.highRiskWhy)} Take this to a clinician before acting.</div></div>` : ''}
+  ${r.highRisk ? `<div class="pair bg-red" style="margin-top:8px"><span class="tg">High risk</span><div>${esc(r.highRiskWhy)} Take this to a clinician before acting.</div></div>` : ''}
   <div class="label">Change</div><ol>${li(r.change)}</ol><div class="label">Keep</div><ol>${li(r.keep)}</ol><div class="label">Consider</div><ol>${li(r.consider)}</ol>
   ${r.schedule?.length ? `<div class="label">Suggested schedule</div><ol>${r.schedule.map(s => `<li><b>${esc(s.when)}:</b> ${esc(s.what)}</li>`).join('')}</ol>` : ''}
   ${r.monitor?.length ? `<div class="label">Monitor</div><div class="meta">${r.monitor.map(m => `<span class="m">${esc(m)}</span>`).join('')}</div>` : ''}
   ${r.questions?.length ? `<div class="label">To sharpen this, it needs</div><ol>${r.questions.map(q => `<li>${esc(q)}</li>`).join('')}</ol>` : ''}
-  <div class="pair ${g?.status === 'ok' ? (g.disagreements?.length || g.missed?.length ? 'bg-amb' : 'bg-grn') : 'bg-blu'}" style="margin-top:10px"><span class="tg">2ND OPINION</span><div>${g?.status === 'ok'
+  <div class="pair ${g?.status === 'ok' ? (g.disagreements?.length || g.missed?.length ? 'bg-amb' : 'bg-grn') : 'bg-blu'}" style="margin-top:10px"><span class="tg">Second opinion</span><div>${g?.status === 'ok'
     ? `<b>${esc(g.by || 'Gemini')} agrees on ${g.agrees} of ${g.total} points</b>${(g.disagreements || []).map(d => `<br>Disagrees: ${esc(d.point)} — ${esc(d.why)}`).join('')}${(g.missed || []).map(m => `<br>Missed: ${esc(m)}`).join('')}`
     : esc(g?.note || 'No second opinion.')}</div></div>
   <p class="hint" style="margin:8px 0 0">Suggestions only. Nothing changes in your stack, Protocol-OS or STATE unless you do it.</p></div>`;
@@ -618,18 +625,18 @@ async function accessView() {
   const [pk, people, ai] = await Promise.all([api('/api/passkeys'), own ? api('/api/people') : null, own ? api('/api/ai') : null]);
   const kinds = { 'claude-code': 'Claude Code (Mac)', codex: 'Codex / GPT (Mac)', gemini: 'Gemini CLI', 'claude-web': 'claude.ai', chatgpt: 'ChatGPT', script: 'Other script' };
   return `<h1 class="h">${own ? 'Access & AI' : 'Account'}</h1>
-  ${own ? `<div class="label" style="margin-top:0">People</div><div class="card">${people.items.map(u => `<div class="acc"><span class="av">${esc(u.name[0])}</span><div class="grow"><b>${esc(u.name)}</b><div class="caka">${u.role}${u.disabledAt ? ' · switched off' : ''} · ${u.passkeys} passkey${u.passkeys === 1 ? '' : 's'}${u.lastSeen ? ' · seen ' + ago(u.lastSeen) : ''}</div></div>
+  ${own ? `<div class="label" style="margin-top:0">People</div><div class="card">${people.items.map(u => `<div class="acct"><span class="av">${esc(u.name[0])}</span><div class="grow"><b>${esc(u.name)}</b><div class="caka">${u.role}${u.disabledAt ? ' · switched off' : ''} · ${u.passkeys} passkey${u.passkeys === 1 ? '' : 's'}${u.lastSeen ? ' · seen ' + ago(u.lastSeen) : ''}</div></div>
       ${u.role === 'owner' ? '' : `<select data-role="${u.id}"><option value="viewer" ${u.role === 'viewer' ? 'selected' : ''}>Viewer</option><option value="editor" ${u.role === 'editor' ? 'selected' : ''}>Editor</option></select><button class="x" data-disable="${u.id}" data-on="${u.disabledAt ? 1 : 0}" title="${u.disabledAt ? 'Switch back on' : 'Switch off'}">${u.disabledAt ? '↺' : '⏻'}</button>`}</div>`).join('')}
-    ${people.invites.map(i => `<div class="acc"><span class="av" style="background:var(--muted)">✉︎</span><div class="grow"><b>${esc(i.name)}</b><div class="caka">invite pending · ${i.role} · expires ${i.expiresAt.slice(0, 10)}</div></div><button class="x" data-cancelinv="${i.id}">✕</button></div>`).join('')}</div>
+    ${people.invites.map(i => `<div class="acct"><span class="av" style="background:var(--muted)">✉︎</span><div class="grow"><b>${esc(i.name)}</b><div class="caka">invite pending · ${i.role} · expires ${i.expiresAt.slice(0, 10)}</div></div><button class="x" data-cancelinv="${i.id}">✕</button></div>`).join('')}</div>
     <details class="more" style="margin-top:8px"><summary>+ Invite someone</summary><div class="btnrow"><div class="field" style="flex:2"><label>Their name</label><input id="i_name"></div><div class="field" style="flex:1"><label>Role</label><select id="i_role"><option value="viewer">Viewer</option><option value="editor">Editor</option></select></div></div>
-      <p class="hint">Viewer: reads the library, keeps a private shelf, stacks and notes. Editor: also suggests edits (they land in your inbox). Nobody sees your personal data.</p><button class="btn small" data-invite>Create invite link</button><div id="i_out"></div></details>
-  <div class="label">AI tools · each has its own key you can switch off</div><div class="card">${ai.items.filter(g => !g.revoked_at).map(g => `<div class="acc"><span class="av" style="background:#4A5568">${esc(g.label[0])}</span><div class="grow"><b>${esc(g.label)}</b><div class="caka">${esc(kinds[g.client_kind] || g.client_kind)} · ${g.scopes.join(', ')} · ${g.last_used_at ? 'used ' + ago(g.last_used_at) : 'never used'}</div></div><button class="btn ghost small" data-revoke="${g.id}">Revoke</button></div>`).join('') || '<p class="hint" style="margin:0">No AI tools connected yet.</p>'}</div>
+      <p class="hint">Viewer: reads the library, keeps private stacks and notes. Editor: also suggests edits (they land in your inbox). Nobody sees your personal data.</p><button class="btn small" data-invite>Create invite link</button><div id="i_out"></div></details>
+  <div class="label">AI tools · each has its own key you can switch off</div><div class="card">${ai.items.filter(g => !g.revoked_at).map(g => `<div class="acct"><span class="av" style="background:#4A5568">${esc(g.label[0])}</span><div class="grow"><b>${esc(g.label)}</b><div class="caka">${esc(kinds[g.client_kind] || g.client_kind)} · ${g.scopes.join(', ')} · ${g.last_used_at ? 'used ' + ago(g.last_used_at) : 'never used'}</div></div><button class="btn ghost small" data-revoke="${g.id}">Revoke</button></div>`).join('') || '<p class="hint" style="margin:0">No AI tools connected yet.</p>'}</div>
     <details class="more" style="margin-top:8px"><summary>+ Connect an AI tool</summary>
       <div class="field"><label>Tool</label><select id="g_kind">${Object.entries(kinds).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
-      <div class="field"><label>Permissions</label>${[['read', 'Read the library (always)'], ['personal', 'See my shelf, stacks, notes; add notes'], ['propose', 'Draft changes into my inbox'], ['write', 'Edit profiles directly (skips the inbox)']].map(([k, l]) => `<label style="display:block;text-transform:none;font:14px var(--sans);letter-spacing:0;color:var(--ink);margin:4px 0"><input type="checkbox" class="g_scope" value="${k}" ${k === 'read' ? 'checked disabled' : k === 'write' ? '' : 'checked'}> ${l}</label>`).join('')}</div>
+      <div class="field"><label>Permissions</label>${[['read', 'Read the library (always)'], ['personal', 'See my stacks, notes and old shelf labels; add notes'], ['propose', 'Draft changes into my inbox'], ['write', 'Edit profiles directly (skips the inbox)']].map(([k, l]) => `<label style="display:block;text-transform:none;font:14px var(--sans);letter-spacing:0;color:var(--ink);margin:4px 0"><input type="checkbox" class="g_scope" value="${k}" ${k === 'read' ? 'checked disabled' : k === 'write' ? '' : 'checked'}> ${l}</label>`).join('')}</div>
       <button class="btn small" data-grant>Create key</button><div id="g_out"></div>
       <p class="hint">claude.ai and ChatGPT: add a custom connector with the address <b>${esc(location.origin)}/mcp</b> and sign in with your passkey when asked; no key needed.</p></details>` : ''}
-  <div class="label">My passkeys</div><div class="card">${pk.items.map(k => `<div class="acc"><span class="av" style="background:var(--muted)">🔑</span><div class="grow"><b>${esc(k.label)}</b><div class="caka">added ${k.createdAt.slice(0, 10)}${k.lastUsedAt ? ' · used ' + ago(k.lastUsedAt) : ''}</div></div>${pk.items.length > 1 ? `<button class="x" data-delpk="${esc(k.id)}">✕</button>` : ''}</div>`).join('')}</div>
+  <div class="label">My passkeys</div><div class="card">${pk.items.map(k => `<div class="acct"><span class="av" style="background:var(--muted)">🔑</span><div class="grow"><b>${esc(k.label)}</b><div class="caka">added ${k.createdAt.slice(0, 10)}${k.lastUsedAt ? ' · used ' + ago(k.lastUsedAt) : ''}</div></div>${pk.items.length > 1 ? `<button class="x" data-delpk="${esc(k.id)}">✕</button>` : ''}</div>`).join('')}</div>
   <div class="btnrow" style="margin-top:8px"><button class="btn ghost small" data-addpk>Add a passkey on this device</button><button class="btn ghost small" data-devlink>Link another device</button></div><div id="d_out"></div>
   <div class="label">AI review</div><div class="card"><p style="margin:0">${S.me.claudeReady ? '✓ Claude leads “Assess with AI”; GPT gives the second opinion.' : S.me.aiReady ? '✓ “Assess with AI” is on: GPT leads the review; Gemini tries a second opinion (your Gemini key is on Google’s free tier, so it sometimes can’t answer). Adding a Claude key makes Claude the lead, GPT the second opinion, and switches on “Research it with AI”.' : 'AI review is not connected.'}</p></div>
   <div class="label">My data</div><div class="btnrow"><a class="btn ghost small" href="/api/export" download>Export everything (JSON)</a><button class="btn ghost small" data-logout>Sign out</button></div>`;
@@ -641,61 +648,44 @@ function setupSnippet(kind, token) {
   if (kind === 'gemini') return `# ~/.gemini/settings.json → "mcpServers"\n"wellness-hub": { "httpUrl": "${url}", "headers": { "Authorization": "Bearer ${token}" } }`;
   return `URL: ${url}\nHeader: Authorization: Bearer ${token}`;
 }
-function shelfView() {
-  const mine = S.items.filter(x => x.status);
-  return `<h1 class="h">Your shelf</h1><p class="hint">Pre-filled from your protocol and STATE notes. Fix anything wrong, then confirm.</p>
-  <div class="card">${mine.map(x => `<div class="acc"><div class="grow"><a href="#/c/${esc(x.id)}"><b>${esc(x.name)}</b></a><div class="caka">${CATS[x.category]}${x.confirmed === false ? ' · <b style="color:var(--blu)">pre-filled</b>' : ''}</div></div><select data-setstatus="${esc(x.id)}"><option value="">— none</option>${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>`).join('') || '<p class="hint">Nothing on your shelf yet.</p>'}</div>
-  ${S.me.unconfirmedStatuses ? '<button class="btn" style="width:100%;margin-top:12px" data-confirmall>Looks right — confirm all</button>' : ''}`;
-}
 async function guidesView(id) {
-  if (id) { const g = await api(`/api/guides/${encodeURIComponent(id)}`); return `<a href="#/guides" class="hint">← Guides</a><h1 class="h">${esc(g.title)}</h1><div class="card">${md(g.body)}</div>`; }
-  const r = await api('/api/guides'); return `<h1 class="h">Guides</h1><div class="list">${r.items.map(g => `<div class="card ccard" data-go="#/guides/${esc(g.id)}"><div class="ctitle">${esc(g.title)}</div></div>`).join('')}</div>`;
+  if (id) { const g = await api(`/api/guides/${encodeURIComponent(id)}`); return `<a href="#/guides" class="hint">All guides</a><h1 class="h">${esc(g.title)}</h1><div class="card">${md(g.body)}</div>`; }
+  const r = await api('/api/guides'); return `<h1 class="h">Guides</h1><div class="list">${r.items.map(g => `<a class="todo" href="#/guides/${esc(g.id)}"><b>${esc(g.title)}</b></a>`).join('')}</div>`;
 }
 
 // ---- Visual PEDs Overview (#/peds) (2026-12-20)
-const PED_EXT_IDS = new Set(['nac', 'glutathione', 'omega-3', 'psyllium', 'melatonin', 'magnesium-glycinate', 'glycine', 'finasteride', 'minoxidil', 'tadalafil']);
 const PED_FAMILIES = [
   {
     key: 'test',
-    title: 'Testosterone Family',
-    tag: 'The Foundation',
-    accent: 'var(--trt)',
+    name: 'Testosterone',
     does: 'Provides the baseline male hormone plus estrogen (E2) needed for joints, brain, libido, and steady muscle growth.',
     tradeoff: 'Most convert to estrogen (water retention, gyno risk) or DHT (hair/skin); oral versions add heavy liver load.',
     ids: ['testosterone', 'boldenone', 'methandrostenolone', 'fluoxymesterone'],
   },
   {
     key: 'dht',
-    title: 'DHT Derivatives',
-    tag: 'Dry & Hard',
-    accent: 'var(--derm)',
+    name: 'DHT derivatives',
     does: 'Deliver a lean, dry, vascular look with zero estrogen conversion (and sometimes mild estrogen-blocking effects).',
     tradeoff: 'Zero protection from finasteride for scalp hair, harsher on HDL cholesterol, and dry joints on the oral versions.',
     ids: ['drostanolone', 'methenolone', 'oxandrolone', 'stanozolol', 'oxymetholone', 'dht'],
   },
   {
     key: 'nor19',
-    title: '19-Nor Family',
-    tag: 'Heavyweight / High-Impact',
-    accent: 'var(--red)',
+    name: '19-nor',
     does: 'Pound-for-pound the strongest injectable mass and recomposition drivers, acting on both androgen and progesterone pathways.',
     tradeoff: 'Deepest mental, sleep, prolactin, and sexual side effects—plus lingering metabolites that break standard PCT for months.',
     ids: ['nandrolone', 'trenbolone'],
   },
   {
     key: 'sarm',
-    title: 'SARMs',
-    tag: 'Investigational Orals',
-    accent: 'var(--blu)',
+    name: 'SARMs',
     does: 'Non-steroidal pills designed to bind muscle androgen receptors selectively without converting into estrogen or DHT.',
     tradeoff: 'Unapproved for human use, high counterfeit rate, still suppress natural testosterone (crashing E2), and carry liver & lipid risk.',
     ids: ['rad-140', 'lgd-4033'],
   },
   {
     key: 'anc',
-    title: 'Ancillaries & HPTA Tools',
-    tag: 'Support Crew',
-    accent: 'var(--peptides)',
+    name: 'Support medicines',
     does: 'Non-anabolic medicines that control estrogen, protect testicular function/fertility on cycle, or restart natural testosterone.',
     tradeoff: 'Easy to overuse—crashing estrogen with an AI feels worse than high estrogen, and timing matters after long esters.',
     ids: ['anastrozole', 'enclomiphene', 'hcg', 'hmg', 'gonadorelin'],
@@ -739,7 +729,6 @@ const PED_BLUEPRINTS = [
   {
     title: 'TRT / Baseline',
     tag: 'Foundation',
-    tone: 'grn',
     compounds: [['Testosterone', 'testosterone']],
     ratio: '80–160 mg/wk split 2×/wk (or EOD) to keep peaks smooth and E2 steady.',
     watch: 'Check hematocrit, BP, lipids, and LC-MS/MS E2 at week 6–8 before touching any AI.',
@@ -747,7 +736,6 @@ const PED_BLUEPRINTS = [
   {
     title: 'Lean / Dry Recomp',
     tag: 'Low-Water',
-    tone: 'blu',
     compounds: [['Testosterone', 'testosterone'], ['Primobolan', 'methenolone'], ['or Masteron', 'drostanolone']],
     ratio: 'Often 1:1 to 2:1 Test : Primo (or Mast) so Testosterone provides enough E2.',
     watch: 'Primo can quietly crush E2 if run too high relative to Test; both can speed up hair shedding.',
@@ -755,7 +743,6 @@ const PED_BLUEPRINTS = [
   {
     title: 'Classic Mass',
     tag: 'Size & Fullness',
-    tone: 'amb',
     compounds: [['Testosterone', 'testosterone'], ['Boldenone (EQ)', 'boldenone'], ['or Nandrolone', 'nandrolone']],
     ratio: 'Test base + EQ (typically Test ≥ EQ to protect E2) OR Test + Deca/NPP for joint-friendly mass.',
     watch: 'EQ spikes hematocrit & can crash E2; Nandrolone lingers 6–18 months (do not plan a quick PCT).',
@@ -763,7 +750,6 @@ const PED_BLUEPRINTS = [
   {
     title: 'Oral Kickstarter / Finisher',
     tag: 'Short 4–6 wk Burst',
-    tone: 'amb',
     compounds: [['Testosterone', 'testosterone'], ['Dianabol', 'methandrostenolone'], ['or Anavar', 'oxandrolone']],
     ratio: 'Test base throughout + ONE oral for 4–6 weeks max (Dbol for fast mass, Anavar for dry strength).',
     watch: 'Never run two C17aa orals together; track AST/ALT/GGT, bilirubin, BP, and HDL.',
@@ -771,7 +757,6 @@ const PED_BLUEPRINTS = [
   {
     title: 'SARM + SERM Base',
     tag: 'Oral-Only Workaround',
-    tone: 'blu',
     compounds: [['RAD-140', 'rad-140'], ['or LGD-4033', 'lgd-4033'], ['+ Enclomiphene', 'enclomiphene']],
     ratio: 'Low-dose Enclomiphene (6.25–12.5 mg/day) added to keep endogenous T and E2 alive during an 8-week SARM run.',
     watch: 'Unapproved research chemicals with real DILI liver & HDL toxicity—confirm genuine Enclomiphene vs Clomid.',
@@ -779,7 +764,6 @@ const PED_BLUEPRINTS = [
   {
     title: 'Fertility & HPTA Preservation',
     tag: 'Testicular Support',
-    tone: 'grn',
     compounds: [['Testosterone', 'testosterone'], ['+ HCG', 'hcg'], ['± HMG', 'hmg']],
     ratio: 'HCG 250–500 IU 2–3×/wk on TRT to maintain testicular volume; add HMG (FSH+LH) when actively trying to conceive.',
     watch: 'HCG increases intratesticular aromatization (E2 spikes that Anastrozole struggles to block); skip Gonadorelin.',
@@ -882,37 +866,31 @@ const PED_NEVER_MIX = [
 
 const PED_TRAPS = [
   {
-    n: '01',
     title: 'Rat numbers ≠ human muscle',
     body: 'Classic Hershberger scores come from castrated rats and mislead constantly: Halotestin (1900:850) builds very little muscle, while Winstrol (320:30) still shreds hair and tendons in humans.',
     links: [['Halotestin', 'fluoxymesterone'], ['Winstrol', 'stanozolol']],
   },
   {
-    n: '02',
     title: 'Bloodwork assay traps',
     body: 'Standard ECLIA estrogen tests mistake Trenbolone for sky-high E2, and standard immunoassays mistake Nandrolone for testosterone. Always order LC-MS/MS assays when running either.',
     links: [['Trenbolone', 'trenbolone'], ['Nandrolone', 'nandrolone']],
   },
   {
-    n: '03',
     title: 'Counterfeit UGL traps',
     body: 'Expensive or high-demand compounds are routinely faked or swapped: Primo is often swapped for Test/Mast, Anavar for Winstrol/Dbol, and Enclomiphene for Clomid. Verify with labwork signals.',
     links: [['Primobolan', 'methenolone'], ['Anavar', 'oxandrolone'], ['Enclomiphene', 'enclomiphene']],
   },
   {
-    n: '04',
     title: 'Why 19-nors break PCT',
     body: 'Nandrolone and Trenbolone leave active suppressive metabolites in the body for 6–18+ months—so a standard 4-week Enclomiphene PCT fails after a 19-nor cycle.',
     links: [['Nandrolone', 'nandrolone'], ['Trenbolone', 'trenbolone'], ['Enclomiphene', 'enclomiphene']],
   },
   {
-    n: '05',
     title: 'Oral-only or SARM-only E2 crash',
     body: 'Running non-aromatizing orals or SARMs without a Testosterone (or SERM) base shuts down your own testosterone—starving your brain, joints, and libido of estrogen.',
     links: [['Anavar', 'oxandrolone'], ['Winstrol', 'stanozolol'], ['RAD-140', 'rad-140'], ['LGD-4033', 'lgd-4033']],
   },
   {
-    n: '06',
     title: 'Gonadorelin is NOT HCG',
     body: 'Many TRT clinics prescribe Gonadorelin instead of HCG, but Gonadorelin’s 2–4 minute half-life fails to maintain testicular function or fertility when injected twice weekly.',
     links: [['Gonadorelin', 'gonadorelin'], ['HCG', 'hcg']],
@@ -947,283 +925,154 @@ function pedTraitsOf(it) {
   return { e2, liv, sup };
 }
 
-function pedsOverviewView(data) {
-  const items = Array.isArray(data?.items) ? data.items : [];
-  const rules = Array.isArray(data?.rules) ? data.rules : [];
-  const byId = Object.fromEntries(items.map(x => [x.id, x]));
-  const canLink = (id) => !!(id && (byId[id] || S.byId[id] || PED_EXT_IDS.has(id)));
-  const plink = (label, id, cls = 'ped-clink') => (canLink(id) ? `<a class="${cls}" href="#/c/${esc(encodeURIComponent(id))}">${esc(label)}</a>` : `<span>${esc(label)}</span>`);
-  const pchip = (label, id) => (canLink(id) ? `<a class="ped-pilllink" href="#/c/${esc(encodeURIComponent(id))}">${esc(label)}</a>` : `<span class="ped-pilltxt">${esc(label)}</span>`);
+// ---- how each compound differs from testosterone (the part drawn in the highlight colour)
+const PED_EDITS = [
+  { key: 'base', label: 'Testosterone', show: 'testosterone', title: 'The starting point', body: 'Four fused rings. Your body can turn it into estrogen or DHT, which is why it is the base of most stacks.', ids: ['testosterone'] },
+  { key: 'c17', label: 'Add a methyl at C17', show: 'methyltestosterone', title: 'Now it works as a pill', body: 'The liver can no longer switch it off on the first pass. That is also what strains the liver and drops HDL.', ids: ['methandrostenolone', 'fluoxymesterone', 'oxandrolone', 'stanozolol', 'oxymetholone'] },
+  { key: 'c45', label: 'Remove the C4 double bond', show: 'dht', title: 'No conversion to estrogen', body: 'This is the DHT family: dry, hard, and finasteride cannot protect your hair from it. Anadrol can still cause gyno by another route.', ids: ['drostanolone', 'methenolone', 'oxandrolone', 'stanozolol', 'oxymetholone', 'dht'] },
+  { key: 'c12', label: 'Add a double bond at C1', show: 'boldenone', title: 'Slower conversion to estrogen', body: 'Less of it aromatizes. Dianabol is the catch: the little estrogen it does make is unusually strong.', ids: ['boldenone', 'methandrostenolone', 'methenolone'] },
+  { key: 'c19', label: 'Remove carbon 19', show: 'nandrolone', title: 'It hits a second receptor', body: 'Nandrolone and trenbolone also switch on the progesterone receptor. Expect prolactin and mood effects, and suppression that lingers for months.', ids: ['nandrolone', 'trenbolone'] },
+];
+const PED_DIFF = {
+  testosterone: 'The starting point', boldenone: 'Double bond at C1', methandrostenolone: 'Double bond at C1, methyl at C17', fluoxymesterone: 'Fluorine at C9, hydroxyl at C11, methyl at C17',
+  drostanolone: 'No C4 double bond, methyl at C2', methenolone: 'Double bond moved to C1, methyl at C1', oxandrolone: 'Oxygen replaces C2, methyl at C17', stanozolol: 'Extra pyrazole ring, methyl at C17',
+  oxymetholone: 'Hydroxymethylene at C2, methyl at C17', dht: 'No C4 double bond', nandrolone: 'Carbon 19 removed', trenbolone: 'Carbon 19 removed, two extra double bonds',
+  'rad-140': 'Not a steroid', 'lgd-4033': 'Not a steroid', anastrozole: 'Blocks aromatase', enclomiphene: 'Blocks estrogen feedback in the brain', hcg: 'Two chains, 237 amino acids', hmg: 'Two hormones, FSH and LH', gonadorelin: 'Ten amino acids',
+};
+// where each PED_MEDS group sits on the body map, in the same order
+const PED_SPOTS = [['chest', 'High estrogen'], ['joints', 'Crashed estrogen'], ['heart', 'Blood pressure and thick blood'], ['liver', 'Liver stress'], ['artery', 'Cholesterol'], ['brain', 'Prolactin, sleep and mood'], ['hair', 'Hair, acne and prostate'], ['groin', 'Suppression and fertility']];
+// which two sides of each PED_NEVER_MIX card clash, in the same order. No b: any two of a.
+const PED_CLASH = [
+  { a: ['methandrostenolone', 'oxymetholone', 'stanozolol', 'fluoxymesterone', 'oxandrolone'] }, { a: ['trenbolone'], b: ['nandrolone'] }, { a: ['boldenone'], b: ['oxymetholone'] }, { a: ['nandrolone'], b: ['finasteride'] },
+  { a: ['anastrozole'], b: ['boldenone', 'methenolone'] }, { a: ['stanozolol'], b: ['drostanolone', 'fluoxymesterone'] }, { a: ['rad-140'], b: ['lgd-4033'] }, { a: ['nandrolone', 'trenbolone'], b: ['enclomiphene'] },
+];
+const clashHits = ({ a, b }) => { const x = a.filter(inStack); if (!b) return x.length > 1 ? x : []; const y = b.filter(inStack); return x.length && y.length ? [...x, ...y] : []; };
 
-  const anabolics = items.filter(x => x.ped && x.ped.anabolic != null && x.ped.androgenic != null);
-  const ancillaries = items.filter(x => !x.ped || x.ped.anabolic == null || x.ped.androgenic == null);
+const RISK_N = { Baseline: 1, Moderate: 2, High: 3, Extreme: 4 };
+const riskMeter = (risk) => `<span class="risk" title="Harshness: ${esc(risk)}"><span class="pips" aria-hidden="true">${[1, 2, 3, 4].map(i => `<i class="${i <= (RISK_N[risk] || 3) ? 'f' : ''}"></i>`).join('')}</span>${esc(risk)}</span>`;
+const pedPct = (v) => { const n = Math.max(0, Number(v) || 0); return n === 0 ? 0 : Math.min(100, Math.max(4, (Math.log10(1 + n / 10) / Math.log10(201)) * 100)); };
+const PED_REF = pedPct(100).toFixed(1);
+const pedBars = (p, sarm) => `<div class="ped-bars">
+  ${[['Anabolic', p.anabolic, 'ana'], ['Androgenic', p.androgenic, 'and']].map(([l, v, c]) => `<div class="ped-brow"><span class="ped-blbl">${l}</span><div class="ped-track"><div class="ped-fill ${c}" style="width:${pedPct(v).toFixed(1)}%"></div><div class="ped-ref" style="left:${PED_REF}%"></div></div><b class="ped-bval">${esc(fmt(v))}</b></div>`).join('')}
+  <div class="ped-scale"><span></span><div class="ped-scale-in"><span class="ped-reflbl" style="left:${PED_REF}%">${sarm ? '100 (not the testosterone scale)' : 'Testosterone = 100'}</span></div><span></span></div>
+</div>`;
+const pedBadges = (it) => { const t = pedTraitsOf(it); return `<div class="ped-tbadges">${[['Estrogen', t.e2], ['Liver', t.liv], ['Suppression', t.sup]].map(([l, [v, c]]) => `<span class="ped-tb ped-tb-${c}"><i>${l}</i>${esc(v)}</span>`).join('')}</div>`; };
 
-  // Assign any future/unexpected TRT compound to a family automatically
-  const assignedIds = new Set(PED_FAMILIES.flatMap(f => f.ids));
-  const extraByFam = { test: [], dht: [], nor19: [], sarm: [], anc: [] };
-  for (const it of items) {
-    if (assignedIds.has(it.id)) continue;
-    const c = String(it.ped?.class || '').toLowerCase();
-    if (it.ped?.anabolic == null) extraByFam.anc.push(it.id);
-    else if (c.includes('19-nor') || c.includes('nandrolone')) extraByFam.nor19.push(it.id);
-    else if (c.includes('sarm')) extraByFam.sarm.push(it.id);
-    else if (c.includes('dht') || c.includes('5α')) extraByFam.dht.push(it.id);
-    else extraByFam.test.push(it.id);
-  }
-
-  const routeGrpOf = (it) => {
-    if (PED_META[it.id]?.routeGrp) return PED_META[it.id].routeGrp;
-    const cls = String(it.ped?.class || '').toLowerCase();
-    const rt = String(it.quick?.route || '').toLowerCase();
-    if (cls.includes('sarm')) return 'sarm';
-    if (cls.includes('c17aa') || (rt.includes('oral') && !rt.includes('intramuscular'))) return 'oral';
-    if (rt.includes('topical') && !rt.includes('intramuscular')) return 'topical';
-    return 'inj';
-  };
-  const routeTagOf = (it) => {
-    if (PED_META[it.id]?.routeTag) return PED_META[it.id].routeTag;
-    const g = routeGrpOf(it);
-    return g === 'sarm' ? 'SARM' : g === 'oral' ? 'Oral' : g === 'topical' ? 'Topical' : 'Inj';
-  };
-
-  // Interactive filter & sort for Strength & Reality Chart
-  const flt = S.pedFilter || 'all';
-  const srt = S.pedSort || 'potency';
-  const countInj = anabolics.filter(x => routeGrpOf(x) === 'inj').length;
-  const countOral = anabolics.filter(x => routeGrpOf(x) === 'oral').length;
-  const countSarm = anabolics.filter(x => routeGrpOf(x) === 'sarm').length;
-
-  let shown = anabolics.filter(x => flt === 'all' || routeGrpOf(x) === flt);
-  shown = [...shown].sort((a, b) => {
-    const ma = PED_META[a.id] || {}, mb = PED_META[b.id] || {};
-    if (srt === 'anabolic') return (Number(b.ped?.anabolic) || 0) - (Number(a.ped?.anabolic) || 0) || a.name.localeCompare(b.name);
-    if (srt === 'androgenic') return (Number(b.ped?.androgenic) || 0) - (Number(a.ped?.androgenic) || 0) || a.name.localeCompare(b.name);
-    if (srt === 'gentle') return (ma.gentle ?? 99) - (mb.gentle ?? 99) || a.name.localeCompare(b.name);
-    return (ma.potency ?? 99) - (mb.potency ?? 99) || a.name.localeCompare(b.name);
-  });
-
-  const pedPct = (v) => {
-    const n = Math.max(0, Number(v) || 0);
-    if (n === 0) return 0;
-    return Math.min(100, Math.max(4, (Math.log10(1 + n / 10) / Math.log10(201)) * 100));
-  };
-  const refPct = ((Math.log10(1 + 100 / 10) / Math.log10(201)) * 100).toFixed(1);
-  const riskTone = { Baseline: 'grn', Moderate: 'blu', High: 'amb', Extreme: 'red' };
-
-  const redRules = rules.filter(r => r.tier === 'red');
-  const jumpTabs = [
-    ['sec-ped-families', 'Families'],
-    ['sec-ped-strength', 'Strength & Risk'],
-    ['sec-ped-stacks', 'How Stacks Work'],
-    ['sec-ped-meds', 'Side-Effect Meds'],
-    ['sec-ped-never', 'Never Mix'],
-    ['sec-ped-traps', 'Beginner Traps'],
-    ['sec-ped-glossary', 'Glossary'],
-  ];
-
-  return `
-  <div class="phero ped-hero">
-    <div class="ped-hero-top">
-      <span class="pill-w">Visual Field Guide</span>
-      <a class="ped-hero-back" href="#/library/trt">Browse TRT &amp; PEDs list →</a>
-    </div>
-    <h1>Visual Overview of PEDs</h1>
-    <p>A plain-English map of every anabolic and support compound in the library—how the 5 families differ, why lab strength numbers mislead, how stacks are built, which medicines counter side effects, and what never to mix. Tap any compound to open its full profile.</p>
-  </div>
-
-  <div class="ped-stats">
-    <div class="ped-stat"><b>${anabolics.length}</b><span>Anabolic PEDs</span></div>
-    <div class="ped-stat"><b>${ancillaries.length}</b><span>Ancillaries</span></div>
-    <div class="ped-stat"><b>5</b><span>Families</span></div>
-    <div class="ped-stat"><b>${rules.length}</b><span>Live Stack Rules</span></div>
-  </div>
-
-  <div class="ptabs">${jumpTabs.map(([id, lbl]) => `<button data-jump="${id}">${lbl}</button>`).join('')}</div>
-
-  <details class="more ped-gloss" id="sec-ped-glossary">
-    <summary>Plain-English Glossary — 8 key terms to know before reading</summary>
-    <div class="ped-glossgrid">
-      ${PED_GLOSSARY.map(([term, def]) => `<div class="ped-gitem"><b>${esc(term)}</b><span>${esc(def)}</span></div>`).join('')}
-    </div>
-  </details>
-
-  <section class="psec" id="sec-ped-families">
-    <h2>The 5 Families</h2>
-    <p>Almost every PED falls into one of five buckets based on its parent hormone (or support role). Tap any compound chip to open its full dosing, lab ranges, and safety profile.</p>
-    <div class="ped-famgrid">
-      ${PED_FAMILIES.map(f => {
-        const famIds = [...f.ids, ...(extraByFam[f.key] || [])].filter(id => byId[id]);
-        return `<div class="card ped-fam" style="border-top:3px solid ${f.accent}">
-          <div class="ped-fam-hd">
-            <h3>${esc(f.title)}</h3>
-            <span class="ped-fam-tag" style="color:${f.accent}">${esc(f.tag)}</span>
-          </div>
-          <div class="ped-fam-meta">
-            <div><b>What it does:</b> ${esc(f.does)}</div>
-            <div><b>Main trade-off:</b> ${esc(f.tradeoff)}</div>
-          </div>
-          <div class="ped-fchips">
-            ${famIds.map(id => {
-              const it = byId[id];
-              const m = PED_META[id];
-              const nm = m?.short || it.name;
-              const rt = routeTagOf(it);
-              const aa = it.ped?.anabolic != null && it.ped?.androgenic != null ? `${fmt(it.ped.anabolic)}:${fmt(it.ped.androgenic)}` : '';
-              return `<a class="ped-fchip" href="#/c/${esc(encodeURIComponent(it.id))}">
-                <span class="ped-fchip-n">${esc(nm)}</span>
-                <span class="ped-fchip-r">${esc(rt)}</span>
-                ${aa ? `<span class="ped-fchip-aa">${esc(aa)}</span>` : ''}
-                ${it.status ? `<span class="st st-${esc(it.status)} ped-fchip-st">${esc(STATUS[it.status] || it.status)}</span>` : ''}
-              </a>`;
-            }).join('')}
-          </div>
-        </div>`;
-      }).join('')}
-    </div>
-  </section>
-
-  <section class="psec" id="sec-ped-strength">
-    <h2>Strength &amp; Real-World Reality</h2>
-    <div class="banner bg-amb ped-callout">
-      <b>Testosterone = 100 : 100 is the ruler — but rat scores lie.</b> Classic Anabolic:Androgenic ratios come from 1950s rat assays (Hershberger) and frequently diverge from human reality: <b>Halotestin (1900:850)</b> builds very little muscle, <b>Winstrol (320:30)</b> still shreds hair &amp; tendons, and SARM ratios (<b>90:1</b>, <b>10:1</b>) measure prostate selectivity on a different scale.
-    </div>
-    <div class="ped-ctrl">
-      <div class="ped-ctrl-grp">
-        <span class="ped-ctrl-lbl">Show</span>
-        <div class="chips">
-          ${[['all', `All (${anabolics.length})`], ['inj', `Injectables (${countInj})`], ['oral', `Orals (${countOral})`], ['sarm', `SARMs (${countSarm})`]].map(([k, l]) => `<button class="chip ${flt === k ? 'on' : ''}" data-pedfilter="${k}">${l}</button>`).join('')}
-        </div>
-      </div>
-      <div class="ped-ctrl-grp">
-        <span class="ped-ctrl-lbl">Sort</span>
-        <div class="chips">
-          ${[['potency', 'Real-world potency'], ['anabolic', 'Anabolic score'], ['androgenic', 'Androgenic score'], ['gentle', 'Gentlest → Harsh']].map(([k, l]) => `<button class="chip ${srt === k ? 'on' : ''}" data-pedsort="${k}">${l}</button>`).join('')}
-        </div>
-      </div>
-    </div>
-    <div class="ped-slist">
-      ${shown.map(it => {
-        const m = PED_META[it.id] || {};
-        const p = it.ped || {};
-        const tr = pedTraitsOf(it);
-        const risk = m.risk || 'High';
-        const rTone = riskTone[risk] || 'amb';
-        const isSarm = routeGrpOf(it) === 'sarm';
-        const takeaway = m.takeaway || it.summary || p.ratioNote || '';
-        return `<div class="card ccard ped-srow" data-open="${esc(it.id)}">
-          <div class="ped-srow-hd">
-            <div class="ped-srow-t">
-              <b>${esc(m.short || it.name)}</b>
-              ${m.fam ? `<span class="m">${esc(m.fam)}</span>` : ''}
-              <span class="m">${esc(routeTagOf(it))}</span>
-              ${it.status ? `<span class="st st-${esc(it.status)}">${esc(STATUS[it.status] || it.status)}</span>` : ''}
-            </div>
-            <span class="pill p-${rTone} ped-risk">${esc(risk)}</span>
-          </div>
-          <div class="ped-bars ped-sbars">
-            <div class="ped-brow"><span class="ped-blbl">Anabolic</span><div class="ped-track"><div class="ped-ref" style="left:${refPct}%"></div><div class="ped-fill ana" style="width:${pedPct(p.anabolic).toFixed(1)}%"></div></div><b class="ped-bval">${esc(fmt(p.anabolic))}</b></div>
-            <div class="ped-brow"><span class="ped-blbl">Androgenic</span><div class="ped-track"><div class="ped-ref" style="left:${refPct}%"></div><div class="ped-fill and" style="width:${pedPct(p.androgenic).toFixed(1)}%"></div></div><b class="ped-bval">${esc(fmt(p.androgenic))}</b></div>
-            <div class="ped-scale"><span></span><div class="ped-scale-in"><span>0</span><span class="ped-reflbl" style="left:${refPct}%">${isSarm ? 'Ref 100 (≠ T)' : 'Test = 100'}</span><span>2000+</span></div><span></span></div>
-          </div>
-          <div class="ped-tbadges">
-            <span class="ped-tb ped-tb-${tr.e2[1]}"><i>Estrogen</i> ${esc(tr.e2[0])}</span>
-            <span class="ped-tb ped-tb-${tr.liv[1]}"><i>Liver</i> ${esc(tr.liv[0])}</span>
-            <span class="ped-tb ped-tb-${tr.sup[1]}"><i>Suppression</i> ${esc(tr.sup[0])}</span>
-          </div>
-          ${takeaway ? `<div class="ped-takeaway">${esc(takeaway)}</div>` : ''}
-        </div>`;
-      }).join('') || '<div class="card empty">No compounds match this filter.</div>'}
-    </div>
-  </section>
-
-  <section class="psec" id="sec-ped-stacks">
-    <h2>How People Pair Them</h2>
-    <p>Most real-world protocols follow a simple 3-layer blueprint rather than throwing random compounds together.</p>
-    <div class="ped-arch">
-      <div class="card ped-layer" style="border-left:3px solid var(--trt)">
-        <span class="ped-lnum">Layer 1 · Foundation</span>
-        <b>Testosterone Base</b>
-        <p>Supplies healthy estrogen (E2) for brain, joints, lipids, and libido while natural production is suppressed.</p>
-      </div>
-      <div class="ped-arch-arr" aria-hidden="true">→</div>
-      <div class="card ped-layer" style="border-left:3px solid var(--derm)">
-        <span class="ped-lnum">Layer 2 · Goal Compound</span>
-        <b>Dry / Mass / Strength Add-On</b>
-        <p>Optional second compound matched to one goal (e.g., Primo/Mast for dry, EQ/Deca for mass, one short oral burst).</p>
-      </div>
-      <div class="ped-arch-arr" aria-hidden="true">→</div>
-      <div class="card ped-layer" style="border-left:3px solid var(--peptides)">
-        <span class="ped-lnum">Layer 3 · Support &amp; Labs</span>
-        <b>Ancillaries + Bloodwork</b>
-        <p>BP/lipid/liver protection, HCG/HMG if preserving fertility, and LC-MS/MS bloodwork to guide every tweak.</p>
-      </div>
-    </div>
-
-    <div class="label">Common forum stack blueprints</div>
-    <div class="ped-bpgrid">
-      ${PED_BLUEPRINTS.map(bp => `<div class="card ped-bp">
-        <div class="ped-bp-hd"><b>${esc(bp.title)}</b><span class="pill p-${bp.tone}">${esc(bp.tag)}</span></div>
-        <div class="ped-pills">${bp.compounds.map(([lbl, id]) => pchip(lbl, id)).join('')}</div>
-        <div class="ped-bp-row"><span>Typical setup</span>${esc(bp.ratio)}</div>
-        <div class="ped-bp-watch"><b>#1 Watch-out:</b> ${esc(bp.watch)}</div>
-      </div>`).join('')}
-    </div>
-  </section>
-
-  <section class="psec" id="sec-ped-meds">
-    <h2>Side-Effect Countermeasures Cheat Sheet</h2>
-    <p>Every major PED side effect has specific culprits and targeted fixes—and using the wrong medicine often backfires.</p>
-    <div class="ped-medgrid">
-      ${PED_MEDS.map(m => `<div class="card ped-medcard">
-        <h3>${esc(m.symptom)}</h3>
-        <div class="ped-med-sec">
-          <span class="ped-med-lbl">Common culprits</span>
-          <div class="ped-pills">${m.culprits.map(([lbl, id]) => pchip(lbl, id)).join('')}</div>
-        </div>
-        <div class="ped-med-sec">
-          <span class="ped-med-lbl">What helps</span>
-          <div class="ped-helps">${m.helps.map(([lbl, id, note]) => `<span class="ped-help-it">${plink(lbl, id, 'ped-hlink')}${note ? ` <small>(${esc(note)})</small>` : ''}</span>`).join('')}</div>
-        </div>
-        <div class="ped-med-trap"><b>Watch-out:</b> ${esc(m.trap)}</div>
-      </div>`).join('')}
-    </div>
-  </section>
-
-  <section class="psec" id="sec-ped-never">
-    <h2>Never-Mix Red-Zone Board</h2>
-    <p>High-consequence combinations where toxicities stack, mechanisms clash, or recovery breaks down.</p>
-    <div class="ped-nmgrid">
-      ${PED_NEVER_MIX.map(nm => `<div class="card ped-nmcard">
-        <div class="ped-nm-hd"><span class="tg ped-nm-tg">DON'T</span><b>${esc(nm.title)}</b></div>
-        <div class="ped-pills">${nm.chips.map(([lbl, id]) => pchip(lbl, id)).join('')}</div>
-        <p>${esc(nm.why)}</p>
-      </div>`).join('')}
-    </div>
-    ${redRules.length ? `<details class="more ped-liverules">
-      <summary>Live library DON'T rules touching TRT &amp; PEDs (${redRules.length})</summary>
-      <div class="ped-rlist">
-        ${redRules.map(r => {
-          const aPart = plink(r.aName || r.a, r.a);
-          const bPart = r.b ? plink(r.bName || r.b, r.b) : r.bLabel ? `<span>${esc(r.bLabel)}</span>` : '';
-          return `<div class="pair bg-red"><span class="tg">DON'T</span><div><b>${aPart}${bPart ? ` + ${bPart}` : ''} · ${esc(r.title)}</b>${esc(r.why)}${r.fix ? `<br><i>${esc(r.fix)}</i>` : ''}</div></div>`;
-        }).join('')}
-      </div>
-    </details>` : ''}
-  </section>
-
-  <section class="psec" id="sec-ped-traps">
-    <h2>6 Things Beginners Almost Always Get Wrong</h2>
-    <div class="ped-trapgrid">
-      ${PED_TRAPS.map(t => `<div class="card ped-trap">
-        <div class="ped-trap-hd"><span class="ped-trap-n">${esc(t.n)}</span><b>${esc(t.title)}</b></div>
-        <p>${esc(t.body)}</p>
-        <div class="ped-pills">${t.links.map(([lbl, id]) => pchip(lbl, id)).join('')}</div>
-      </div>`).join('')}
-    </div>
+function pedHero() {
+  const e = PED_EDITS.find(x => x.key === S.pedEdit) || PED_EDITS[0];
+  return `<section class="ph t-test">
+    <div class="ph-t"><h1>Every steroid here is testosterone, edited.</h1>
+      <p>Pick an edit to see what it changes and which compounds carry it.</p>
+      <div class="ph-edits" role="group" aria-label="Edits to testosterone">${PED_EDITS.map(x => `<button class="${x === e ? 'on' : ''}" aria-pressed="${x === e}" data-pededit="${x.key}">${esc(x.label)}</button>`).join('')}</div></div>
+    <div class="ph-m ${S.anim === 'edit' ? 'play' : ''}">${mol(e.show)}</div>
+    <div class="ph-c" aria-live="polite"><h2>${esc(e.title)}</h2><p>${esc(e.body)}</p><div class="cchips">${e.ids.map(id => cchip(shortName(id), id)).join('')}</div></div>
   </section>`;
+}
+function pedTile(it) {
+  const m = PED_META[it.id] || {}, inS = inStack(it.id);
+  return `<article class="tile ${inS ? 'in' : ''}"><div class="tile-art ${toneOf(it)} ${/sarm|anc/.test(toneOf(it)) ? 'clear' : ''}">${artOf(it)}</div>${addBtn(it.id)}
+    <h4><a href="${hrefOf(it.id)}">${esc(m.short || it.name)}</a></h4>
+    <p>${esc(PED_DIFF[it.id] || it.ped?.class || '')}</p>
+    <div class="tile-f"><span>${esc(pedRouteTag(it))}</span>${m.risk ? riskMeter(m.risk) : ''}</div></article>`;
+}
+const pedRouteGrp = (it) => {
+  if (PED_META[it.id]?.routeGrp) return PED_META[it.id].routeGrp;
+  const cls = String(it.ped?.class || it.pedClass || '').toLowerCase(), rt = String(it.quick?.route || '').toLowerCase();
+  if (cls.includes('sarm')) return 'sarm';
+  if (cls.includes('c17aa') || (rt.includes('oral') && !rt.includes('intramuscular'))) return 'oral';
+  if (rt.includes('topical') && !rt.includes('intramuscular')) return 'topical';
+  return 'inj';
+};
+const ROUTE_WORDS = { 'Inj': 'Injection', 'Inj / Gel': 'Injection or gel', 'Inj / Oral': 'Injection or oral', 'Oral C17aa': 'Oral', 'SARM': 'Oral' };
+const pedRouteTag = (it) => { const t = PED_META[it.id]?.routeTag; return t ? ROUTE_WORDS[t] || t : { sarm: 'Oral', oral: 'Oral', topical: 'Topical', inj: 'Injection' }[pedRouteGrp(it)]; };
+
+function pedDetail(it) {
+  const m = PED_META[it.id] || {}, p = it.ped || {}, text = m.takeaway || it.summary || p.ratioNote || '';
+  return `<div class="sd" id="peddetail"><div class="sd-art ${toneOf(it)}">${artOf(it)}</div><div class="sd-b">
+    <div class="sd-h"><h3><a href="${hrefOf(it.id)}">${esc(m.short || it.name)}</a></h3>${m.risk ? riskMeter(m.risk) : ''}</div>
+    ${text ? `<p>${esc(text)}</p>` : ''}${pedBars(p, pedRouteGrp(it) === 'sarm')}${pedBadges(it)}
+    <div class="btnrow">${addWide(it.id)}<a class="btn ghost" href="${hrefOf(it.id)}">Open profile</a></div></div></div>`;
+}
+function pedStrength(anabolics) {
+  const flt = S.pedFilter || 'all', srt = S.pedSort || 'potency', list = S.pedView === 'list';
+  const n = (g) => anabolics.filter(x => pedRouteGrp(x) === g).length;
+  const fits = (x) => flt === 'all' || pedRouteGrp(x) === flt;
+  const byRank = (k) => (a, b) => (PED_META[a.id]?.[k] ?? 99) - (PED_META[b.id]?.[k] ?? 99) || a.name.localeCompare(b.name);
+  const score = (k) => (a, b) => (Number(b.ped?.[k]) || 0) - (Number(a.ped?.[k]) || 0) || a.name.localeCompare(b.name);
+  const sorted = [...anabolics].sort(srt === 'anabolic' || srt === 'androgenic' ? score(srt) : byRank(srt));
+  const ranked = [...anabolics].filter(x => PED_META[x.id]?.potency).sort(byRank('potency')), unranked = anabolics.filter(x => !PED_META[x.id]?.potency);
+  const maxG = Math.max(2, ...ranked.map(x => PED_META[x.id].gentle));
+  const pick = anabolics.find(x => x.id === S.pedPick) || ranked[0] || anabolics[0];
+  const chip = (attr, k, l, on) => `<button class="chip ${on ? 'on' : ''}" aria-pressed="${on}" data-${attr}="${k}">${l}</button>`;
+  return `<section class="psec" id="sec-ped-strength"><h2>Strength against harshness</h2>
+    <p>Higher is stronger in real use. Further right is harder on the body. Positions are rankings, not measurements.</p>
+    <div class="ped-ctrl"><div class="chips">${[['all', `All ${anabolics.length}`], ['inj', `Injectables ${n('inj')}`], ['oral', `Orals ${n('oral')}`], ['sarm', `SARMs ${n('sarm')}`]].map(([k, l]) => chip('pedfilter', k, l, flt === k)).join('')}</div>
+      <div class="seg" role="group" aria-label="View"><button class="${list ? '' : 'on'}" aria-pressed="${!list}" data-pedview="map">Map</button><button class="${list ? 'on' : ''}" aria-pressed="${list}" data-pedview="list">List</button></div></div>
+    ${list ? `<div class="chips" style="margin-bottom:12px">${[['potency', 'Real-world potency'], ['anabolic', 'Anabolic score'], ['androgenic', 'Androgenic score'], ['gentle', 'Gentlest first']].map(([k, l]) => chip('pedsort', k, l, srt === k)).join('')}</div>
+      <div class="ped-slist">${sorted.filter(fits).map(pedDetail).join('').replaceAll(' id="peddetail"', '') || '<div class="empty">No compounds match this filter.</div>'}</div>`
+    : `<div class="sgrid"><div class="smap"><div class="smap-y"><span>Strongest</span><span>Mildest</span></div><div class="smap-in">
+        ${ranked.map(x => { const at = (PED_META[x.id].gentle - 1) / (maxG - 1); return `<button class="sm ${toneOf(x)} ${at > .5 ? 'flip' : ''} ${fits(x) ? '' : 'dim'} ${x === pick ? 'on' : ''}" style="--x:${at.toFixed(3)}" aria-pressed="${x === pick}" data-pedpick="${esc(x.id)}"><i></i><span>${esc(shortName(x.id))}${inStack(x.id) ? `<em aria-label="in your stack">${icon('check')}</em>` : ''}</span></button>`; }).join('')}
+        </div><div class="smap-x"><span>Gentlest</span><span>Harshest</span></div>
+        <div class="legend">${PED_FAMILIES.filter(f => f.key !== 'anc').map(f => `<span><i class="t-${f.key}"></i>${esc(f.name)}</span>`).join('')}</div>
+        ${unranked.length ? `<p class="hint">Not ranked yet: ${unranked.map(x => esc(x.name)).join(', ')}. See the list.</p>` : ''}</div>${pick ? pedDetail(pick) : ''}</div>`}
+    <details class="more"><summary>Why the anabolic and androgenic scores mislead</summary><p>Testosterone is set at 100:100. The scores come from 1950s tests on rats and often miss what happens in people. Halotestin (1900:850) builds very little muscle, and Winstrol (320:30) still sheds hair and dries out tendons. SARM ratios (90:1, 10:1) measure prostate selectivity on a different scale.</p></details></section>`;
+}
+function pedStacks() {
+  const item = ([lbl, id]) => { const mt = lbl.match(/^(or|\+|±)\s+(.*)$/), how = mt ? { or: 'or', '+': 'plus', '±': 'optional' }[mt[1]] : '';
+    return `<div class="bp-i"><span class="mini ${toneOf(id)}">${thumbOf(id)}</span><div class="grow">${how ? `<small>${how}</small>` : ''}<a href="${hrefOf(id)}">${esc(mt ? mt[2] : lbl)}</a></div>${addBtn(id)}</div>`; };
+  return `<section class="psec" id="sec-ped-stacks"><h2>How people combine them</h2>
+    <p>Most real-world protocols are built from the bottom up.</p>
+    <div class="layers"><div class="t-anc"><b>Support and bloodwork</b><span>Blood pressure, lipid and liver protection, HCG or HMG to keep fertility, LC-MS/MS bloodwork to guide every change.</span></div>
+      <div class="t-dht"><b>One goal compound</b><span>Optional. Primo or Masteron for dry, EQ or Deca for mass, or one short oral.</span></div>
+      <div class="t-test"><b>Testosterone base</b><span>Supplies the estrogen your brain, joints, lipids and libido need while your own production is off.</span></div></div>
+    <div class="bpgrid">${PED_BLUEPRINTS.map(bp => `<article class="bp"><h3>${esc(bp.title)}</h3><small>${esc(bp.tag)}</small>${bp.compounds.map(item).join('')}<p>${esc(bp.ratio)}</p><p class="watch"><b>Watch for</b> ${esc(bp.watch)}</p></article>`).join('')}</div></section>`;
+}
+function pedBody() {
+  const mine = PED_MEDS.map(m => m.culprits.filter(([, id]) => inStack(id)).map(([, id]) => id));
+  const i = S.pedSym ?? Math.max(0, mine.findIndex(x => x.length)), m = PED_MEDS[i], n = mine.filter(x => x.length).length;
+  return `<section class="psec" id="sec-ped-meds"><h2>Where side effects show up</h2>
+    <p>${n ? `Your current stack can cause ${n} of these 8. They are filled in on the figure.` : 'Tap a spot or a name to see what causes it and what helps.'}</p>
+    <div class="body"><div class="body-fig">${bodyMap(PED_SPOTS.map(([at], k) => ({ i: k, at, mine: mine[k].length > 0 })), i)}</div>
+      <div class="body-list" role="group" aria-label="Side effects">${PED_SPOTS.map(([, l], k) => `<button class="${k === i ? 'on' : ''}" aria-pressed="${k === i}" data-symptom="${k}">${esc(l)}${mine[k].length ? `<em>${mine[k].length} in your stack</em>` : ''}</button>`).join('')}</div>
+      <div class="body-d" id="symdetail"><h3>${esc(m.symptom)}</h3>
+        <h4>What causes it</h4><div class="cchips">${m.culprits.map(([l, id]) => cchip(l, id)).join('')}</div>
+        <h4>What helps</h4><ul class="helps">${m.helps.map(([l, id, note]) => `<li>${canOpen(id) ? `<a href="${hrefOf(id)}">${esc(l)}</a>` : `<b>${esc(l)}</b>`}${note ? ` <span>${esc(note)}</span>` : ''}${S.byId[id] && !/^(stop|raise)/i.test(l) ? addBtn(id) : ''}</li>`).join('')}</ul>
+        <p class="watch"><b>Watch for</b> ${esc(m.trap)}</p></div></div></section>`;
+}
+function pedNever(redRules) {
+  const side = (ids) => `<div class="mx-s">${ids.map(id => `<a class="mini ${toneOf(id)} ${inStack(id) ? 'in' : ''}" href="${hrefOf(id)}" title="${esc(shortName(id))}">${thumbOf(id)}</a>`).join('')}</div>`;
+  const plink = (l, id) => (canOpen(id) ? `<a href="${hrefOf(id)}">${esc(l)}</a>` : esc(l));
+  const cards = PED_NEVER_MIX.map((nm, k) => ({ nm, c: PED_CLASH[k], hits: clashHits(PED_CLASH[k]) })).sort((x, y) => (y.hits.length > 0) - (x.hits.length > 0));
+  return `<section class="psec" id="sec-ped-never"><h2>Never mix</h2><p>Combinations where the toxicity stacks up or recovery breaks down.</p>
+    <div class="mxgrid">${cards.map(({ nm, c, hits }) => `<article class="mx ${hits.length ? 'hit' : ''}">
+      <div class="mx-v">${side(c.a)}<span class="mx-x" aria-hidden="true">${icon('close')}</span>${c.b ? side(c.b) : '<b class="mx-any">any second one</b>'}</div>
+      <h3>${esc(nm.title)}</h3><p>${esc(nm.why)}</p>${hits.length ? `<p class="mx-hit">You have ${hits.map(id => esc(shortName(id))).join(' and ')} in your current stack.</p>` : ''}</article>`).join('')}</div>
+    ${redRules.length ? `<details class="more" data-keep="liverules"><summary>All “don’t mix” rules in the library (${redRules.length})</summary>${redRules.map(r => `<div class="pair bg-red"><span class="tg">Don’t</span><div><b>${plink(r.aName || r.a, r.a)}${r.b || r.bLabel ? ' + ' + plink(r.bName || r.bLabel || r.b, r.b) : ''}: ${esc(r.title)}</b>${esc(r.why)}${r.fix ? `<br><i>${esc(r.fix)}</i>` : ''}</div></div>`).join('')}</details>` : ''}</section>`;
+}
+function pedsOverviewView(data) {
+  const items = Array.isArray(data?.items) ? data.items : [], rules = Array.isArray(data?.rules) ? data.rules : [];
+  const anabolics = items.filter(x => x.ped && x.ped.anabolic != null && x.ped.androgenic != null);
+  const jump = [['sec-ped-families', 'Families'], ['sec-ped-strength', 'Strength'], ['sec-ped-stacks', 'Combining'], ['sec-ped-meds', 'Side effects'], ['sec-ped-never', 'Never mix'], ['sec-ped-traps', 'Common mistakes'], ['sec-ped-glossary', 'Glossary']];
+  return `<div class="peds">${pedHero()}
+  <section class="strip"><div class="strip-h"><h2>My current stack</h2><a class="btn ghost small" href="#/stack">Open stack</a></div>${rack(stackItems(), 'Nothing here yet. Tap + on any compound to put it on the shelf.')}</section>
+  <div class="ptabs" data-keep="ptabs">${jump.map(([id, l]) => `<button data-jump="${id}">${l}</button>`).join('')}</div>
+  <section class="psec" id="sec-ped-families"><h2>The five families</h2><p>The highlighted part of each drawing is what testosterone does not have.</p>
+    ${PED_FAMILIES.map(f => { const list = items.filter(x => famOf(x) === f.key).sort((a, b) => (f.ids.indexOf(a.id) + 99) % 99 - (f.ids.indexOf(b.id) + 99) % 99); return list.length ? `<div class="fam"><div class="fam-h"><h3>${esc(f.name)}</h3><p>${esc(f.does)}</p><p class="fam-t"><b>Trade-off</b> ${esc(f.tradeoff)}</p></div><div class="tiles" data-keep="fam-${f.key}">${list.map(pedTile).join('')}</div></div>` : ''; }).join('')}</section>
+  ${pedStrength(anabolics)}${pedStacks()}${pedBody()}${pedNever(rules.filter(r => r.tier === 'red'))}
+  <section class="psec" id="sec-ped-traps"><h2>What beginners get wrong</h2><div class="traps">${PED_TRAPS.map(t => `<article><h3>${esc(t.title)}</h3><p>${esc(t.body)}</p><div class="cchips">${t.links.map(([l, id]) => cchip(l, id)).join('')}</div></article>`).join('')}</div></section>
+  <section class="psec" id="sec-ped-glossary"><h2>Glossary</h2><dl class="gloss">${PED_GLOSSARY.map(([t, d]) => `<div><dt>${esc(t)}</dt><dd>${esc(d)}</dd></div>`).join('')}</dl></section></div>`;
 }
 
 // ---------------------------------------------------------------- render + events
+const FOCUS_KEYS = ['toggle', 'pededit', 'pedpick', 'pedfilter', 'pedsort', 'pedview', 'symptom', 'goal', 'sgoal'];
+function snapshot() {
+  const at = document.activeElement, k = FOCUS_KEYS.find(x => at?.dataset?.[x] !== undefined), sel = k && `[data-${k}="${CSS.escape(at.dataset[k])}"]`;
+  return { keep: [...document.querySelectorAll('[data-keep]')].map(e => [e.dataset.keep, e.scrollLeft, e.open]), sel, nth: sel ? [...document.querySelectorAll(sel)].indexOf(at) : 0 };
+}
+function restore({ keep, sel, nth }) {
+  for (const [k, x, open] of keep) { const e = document.querySelector(`[data-keep="${k}"]`); if (!e) continue; e.scrollLeft = x; if (open) e.open = true; }
+  if (sel) { const all = document.querySelectorAll(sel); (all[nth] || all[0])?.focus({ preventScroll: true }); }
+}
 async function render() {
   if (!S.me) return;
   const { a, b } = route(); const y = window.scrollY; const keep = render.lastRoute === location.hash; render.lastRoute = location.hash;
@@ -1236,41 +1085,46 @@ async function render() {
       sub = CATS[S.profile.category]; inner = S.edit ? editView(S.profile) : profileView(S.profile);
     }
     else if (a === 'new') { sub = 'New compound'; inner = newView(); }
-    else if (a === 'stack') { sub = 'Stack builder'; inner = stackView(); if (!S.check && S.stack?.items.length) runCheck(); }
+    else if (a === 'stack') { sub = 'My current stack'; inner = stackView(); if (!S.check && S.stack?.items.length) runCheck(); }
     else if (a === 'inbox' && isOwner()) { sub = 'Review inbox'; const r = await api('/api/proposals'); S.me.pendingProposals = r.items.length; S.inbox = r.items; inner = inboxView(r.items); }
     else if (a === 'access') { sub = isOwner() ? 'Access & AI' : 'Account'; inner = await accessView(); }
-    else if (a === 'shelf') { sub = 'Your shelf'; inner = shelfView(); }
+    else if (a === 'shelf') { go('#/stack'); return; }   // old bookmark
     else if (a === 'guides') { sub = 'Guides'; inner = await guidesView(b); }
     else if (a === 'peds') {
-      sub = 'PEDs Overview';
-      if (!S.peds) { $app.innerHTML = shell('Loading…', '<p class="hint"><span class="spin"></span>Loading PEDs overview…</p>'); S.peds = await api('/api/peds'); }
+      sub = 'PEDs guide';
+      if (!S.peds) { $app.innerHTML = shell('Loading…', '<p class="hint"><span class="spin"></span>Loading the PEDs guide…</p>'); S.peds = await api('/api/peds'); }
       inner = pedsOverviewView(S.peds);
     }
     else { go('#/home'); return; }
   } catch (e) { inner = `<div class="card empty">${esc(e.message)}</div>`; }
-  $app.innerHTML = shell(sub, inner);
-  if (keep) window.scrollTo(0, y); else window.scrollTo(0, 0);
+  const kept = keep ? snapshot() : null;
+  $app.innerHTML = shell(sub, inner); S.anim = '';
+  if (keep) { restore(kept); window.scrollTo(0, y); } else window.scrollTo(0, 0);
   const q = document.getElementById('q');
   if (q) { q.oninput = () => { S.q = q.value; clearTimeout(q.t); q.t = setTimeout(() => { if (route().a !== 'library') go('#/library'); else render().then(() => { const n = document.getElementById('q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); }, 250); }; }
 }
 async function runCheck() {
   try { S.check = await api('/api/check', { method: 'POST', body: { ids: S.stack.items.map(i => i.id) } }); if (route().a === 'stack' || route().a === 'home') render(); } catch (e) { fail(e); }
 }
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// On a phone the detail sits below what was tapped, so bring it into view.
+const reveal = (id) => { const el = document.getElementById(id); if (el && el.getBoundingClientRect().bottom > innerHeight) el.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'nearest' }); };
 document.addEventListener('click', async (ev) => {
-  const t = ev.target.closest('[data-go],[data-open],[data-toggle],[data-goal],[data-filter],[data-shelf],[data-status],[data-jump],[data-sgoal],[data-assess],[data-decide],[data-invite],[data-grant],[data-revoke],[data-delpk],[data-addpk],[data-devlink],[data-logout],[data-addnote],[data-delnote],[data-history],[data-edit],[data-canceledit],[data-saveedit],[data-hide],[data-create],[data-research],[data-confirmall],[data-newstack],[data-delstack],[data-clearq],[data-cancelinv],[data-disable],[data-restore],[data-pedfilter],[data-pedsort]');
+  const t = ev.target.closest('[data-go],[data-open],[data-toggle],[data-goal],[data-jump],[data-sgoal],[data-assess],[data-decide],[data-invite],[data-grant],[data-revoke],[data-delpk],[data-addpk],[data-devlink],[data-logout],[data-addnote],[data-delnote],[data-history],[data-edit],[data-canceledit],[data-saveedit],[data-hide],[data-create],[data-research],[data-newstack],[data-delstack],[data-clearq],[data-cancelinv],[data-disable],[data-restore],[data-pedfilter],[data-pedsort],[data-pedview],[data-pedpick],[data-pededit],[data-symptom]');
   if (!t) return; const d = t.dataset;
   try {
     if (d.toggle !== undefined) { ev.stopPropagation(); ev.preventDefault(); return toggleStack(d.toggle); }
     if (d.go !== undefined) return go(d.go);
     if (d.open !== undefined) return go('#/c/' + encodeURIComponent(d.open));
-    if (d.goal !== undefined) { S.goal = d.goal; if (route().a === 'home' && d.goal !== 'All') return go('#/library/all'); return render(); }
-    if (d.filter !== undefined) { S.filter = d.filter; return render(); }
+    if (d.goal !== undefined) { S.goal = d.goal; if (route().a === 'home') return go('#/library/all'); return render(); }
     if (d.pedfilter !== undefined) { S.pedFilter = d.pedfilter; return render(); }
     if (d.pedsort !== undefined) { S.pedSort = d.pedsort; return render(); }
-    if (d.shelf !== undefined) { S.filter = d.shelf; S.q = ''; return go('#/library/all'); }
+    if (d.pedview !== undefined) { S.pedView = d.pedview; return render(); }
+    if (d.pededit !== undefined) { S.pedEdit = d.pededit; S.anim = 'edit'; return render(); }
+    if (d.pedpick !== undefined) { S.pedPick = d.pedpick; await render(); return reveal('peddetail'); }
+    if (d.symptom !== undefined) { S.pedSym = +d.symptom; await render(); return reveal('symdetail'); }
     if (d.clearq !== undefined) { S.q = ''; return render(); }
-    if (d.jump !== undefined) { const el = document.getElementById(d.jump); if (el) { if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView({ behavior: 'smooth' }); } return; }
-    if (d.status !== undefined) { const r = await api(`/api/compounds/${encodeURIComponent(S.profile.id)}/status`, { method: 'PUT', body: { status: d.status || null } }); S.profile.status = r.status; if (S.byId[S.profile.id]) S.byId[S.profile.id].status = r.status; S.peds = null; return render(); }
+    if (d.jump !== undefined) { const el = document.getElementById(d.jump); if (el) { if (el.tagName === 'DETAILS') el.open = true; el.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' }); } return; }
     if (d.sgoal !== undefined) { await ensureStack(); S.stack.goal = d.sgoal; S.review = null; saveStackSoon(); return render(); }
     if (d.assess !== undefined) {
       S.busy.assess = true; S.review = null; render();
@@ -1291,7 +1145,6 @@ document.addEventListener('click', async (ev) => {
     if (d.hide !== undefined) { if (!confirm(`Hide ${S.profile.name} from the library? It can be restored later.`)) return; await api(`/api/compounds/${encodeURIComponent(S.profile.id)}`, { method: 'DELETE' }); await loadLibrary(); return go('#/library/' + S.profile.category); }
     if (d.create !== undefined) { const name = document.getElementById('n_name').value.trim(); if (!name) return toast('Give it a name.'); const r = await api('/api/compounds', { method: 'POST', body: { name, category: document.getElementById('n_cat').value, summary: document.getElementById('n_sum').value, researchStatus: 'needs_research' } }); await loadLibrary(); if (r.status === 'pending') { toast('Sent for review'); return go('#/home'); } return go('#/c/' + r.id); }
     if (d.research !== undefined) { ev.preventDefault(); t.textContent = 'Researching… (1–3 minutes, keep this open)'; const r = await api('/api/research', { method: 'POST', body: { id: S.profile.id } }); toast('Draft is in your review inbox'); S.me.pendingProposals++; return go(isOwner() ? '#/inbox' : '#/home'); }
-    if (d.confirmall !== undefined) { await api('/api/status/confirm-all', { method: 'POST', body: {} }); S.me.unconfirmedStatuses = 0; await loadLibrary(); toast('Shelf confirmed'); return go('#/home'); }
     if (d.invite !== undefined) { const r = await api('/api/invites', { method: 'POST', body: { name: document.getElementById('i_name').value, role: document.getElementById('i_role').value } }); document.getElementById('i_out').innerHTML = `<p class="hint">Send this link (works once, for 7 days):</p><div class="secret">${esc(r.link)}</div><div class="btnrow" style="margin-top:6px"><button class="btn small" id="share">Share…</button></div>`; document.getElementById('share').onclick = () => (navigator.share ? navigator.share({ title: 'Wellness Hub invite', url: r.link }) : navigator.clipboard.writeText(r.link).then(() => toast('Copied'))); return; }
     if (d.cancelinv !== undefined) { await api(`/api/invites/${d.cancelinv}`, { method: 'DELETE' }); return render(); }
     if (d.disable !== undefined) { const on = d.on === '1'; if (!on && !confirm('Switch this person off? They are signed out everywhere.')) return; await api(`/api/people/${d.disable}`, { method: 'PUT', body: { disabled: !on } }); return render(); }
@@ -1309,7 +1162,6 @@ document.addEventListener('change', async (ev) => {
     if (t.dataset.dose !== undefined) { const it = S.stack.items.find(i => i.id === t.dataset.dose); if (it) { it.dose = t.value; saveStackSoon(); } }
     if (t.id === 'pickstack') { const st = S.stacks.find(s => s.id === t.value); await api(`/api/stacks/${st.id}`, { method: 'PUT', body: { ...st, isCurrent: true } }); await loadStacks(); S.check = null; S.review = S.stack?.review ?? null; render(); }
     if (t.dataset.role !== undefined) { await api(`/api/people/${t.dataset.role}`, { method: 'PUT', body: { role: t.value } }); toast('Role changed'); }
-    if (t.dataset.setstatus !== undefined) { await api(`/api/compounds/${encodeURIComponent(t.dataset.setstatus)}/status`, { method: 'PUT', body: { status: t.value || null } }); const x = S.byId[t.dataset.setstatus]; if (x) { x.status = t.value || null; x.confirmed = true; } S.peds = null; }
   } catch (e) { fail(e); }
 });
 window.addEventListener('hashchange', () => { if (S.me) render(); else if (/invite=|setpassword=/.test(location.hash)) renderSignin(); });
