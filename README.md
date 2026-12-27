@@ -17,6 +17,7 @@ through a Cloudflare Worker and read access for Claude through that Worker's MCP
 | `scott/` | The same two-person app for Scott, plus Supplements and Meds tabs and push reminders (`sw.js`, manifest, icons; the worker's cron sends them). `scott/worker.js` and `scott/DEPLOY.md` are his worker and its setup steps. |
 | `rob/` | Scott's app under Rob's name, on its own `rob-protocol` Worker; shares `scott/assets/`. The regimen is private (empty seed). `rob/DEPLOY.md` covers setup and the reminder-cron limit. |
 | `sean/` | The same build for Sean on its own `sean-protocol` Worker (`SEAN_KV`); private regimen, empty seed. `sean/DEPLOY.md`. |
+| `wellness-hub/` | The browser side of the Wellness Hub (compound library, PEDs guide, My current stack) on its own `wellness-hub` Worker, whose server code is kept elsewhere. `wellness-hub/DEPLOY.md` covers going live and how the pictures are made. |
 | `tests/` | Unit tests (`node --test`), the browser walkthrough and the cloud-sync scenarios (Playwright). See `tests/README.md`. |
 
 ## Working on it
