@@ -847,7 +847,8 @@ const MIGRATIONS = [
   {
     // 2026-12-29 (Roman): SLU-PP-332 100 mg and BAM-15 50 mg, every morning before fasted cardio, from Dec 29.
     // Dose check: SLU-PP-332 is 200x his last logged dose (500 mcg, 2026-06-14); BAM-15 is first-time. Both flagged.
-    // Roman confirmed the pills (2026-12-30): SLU-PP-332 100 mg each, BAM-15 50 mg each, so one of each. No end date given. Nothing is logged: every dose is the user's to log.
+    // Roman confirmed the pills (2026-12-30): SLU-PP-332 100 mg each, BAM-15 50 mg each, so one of each. No end date given. He took one of each at 6:30 AM on
+    // Dec 29 and Dec 30; those four doses are back-filled unless that day already has an entry for the compound.
     // A compound the user already added in the app is left alone, not duplicated.
     id: 'm5_roman_slu332_bam15_2026-12', profile: 'Roman',
     appliesTo({ protocols, logs }) {
@@ -858,7 +859,7 @@ const MIGRATIONS = [
     },
     run({ protocols, logs }, todayDk) {
       const START = '2026-12-29';
-      let ps = protocols.slice();
+      let ps = protocols.slice(), ls = logs.slice();
       const now = new Date().toISOString();
       const daily = { days: ALL_DAYS.slice(), timeOfDay: 'morning' };
       const day = todayDk && todayDk > START ? todayDk : START;
@@ -869,7 +870,19 @@ const MIGRATIONS = [
       };
       add({ id: 'p_m5_bam15', peptideId: 'bam15', peptideName: 'BAM-15', doseMcg: 50000, doseUnit: 'mg', doseValue: 50, oralPerUnitMcg: 50000 }, /bam-?15/i);
       add({ id: 'p_m5_slu332', peptideId: 'slu-pp-332', peptideName: 'SLU-PP-332', doseMcg: 100000, doseUnit: 'mg', doseValue: 100, oralPerUnitMcg: 100000 }, /slu-?pp-?332/i);
-      return { protocols: ps, logs };
+      const fill = (pid, name, rx, mcg) => {
+        const proto = ps.find(p => p.profile === 'Roman' && (p.peptideId === pid || rx.test(p.peptideName || '')) && (activeOn(p, START) || activeOn(p, day)));
+        for (const d of ['2026-12-29', '2026-12-30']) {
+          const id = 'bf_m5_' + pid + '_' + d;
+          if (ls.some(l => l.id === id || (l.profile === 'Roman' && dkOf(l.datetime) === d &&
+            (l.peptideId === pid || rx.test((l.peptide || '') + ' ' + (l.peptideName || '') + ' ' + (l.customName || '')))))) continue;
+          ls = ls.concat([{ id, peptide: name, peptideId: pid, vialId: null, protocolId: proto ? proto.id : null, profile: 'Roman', datetime: d + 'T06:30',
+            doseMcg: mcg, doseUnit: 'mg', doseValue: mcg / 1000, doseMl: null, notes: 'Back-dated · 1 pill (' + mcg / 1000 + ' mg), before fasted cardio', backfilled: true, needsReview: true }]);
+        }
+      };
+      fill('slu-pp-332', 'SLU-PP-332', /slu-?pp-?332/i, 100000);
+      fill('bam15', 'BAM-15', /bam-?15/i, 50000);
+      return { protocols: ps, logs: ls };
     }
   }
 ];

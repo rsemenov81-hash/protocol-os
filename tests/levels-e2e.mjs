@@ -20,7 +20,12 @@ try {
    await ctx.addInitScript(fx=>{if(localStorage.getItem('__levels_fixture'))return;for(const k of ['protocols','logs','vials'])localStorage.setItem('protocol_os_'+k,JSON.stringify(fx[k]));localStorage.setItem('protocol_os_meta',JSON.stringify({migrations:['m1_roman_test_daily_anavar_2026-10']}));localStorage.setItem('protocol_os_active_profile','Roman');localStorage.setItem('protocol_os_loaded_v4','true');localStorage.setItem('__levels_fixture','1');},fixture);
    const page=await ctx.newPage();await page.clock.install({time:new Date(now)});await page.clock.pauseAt(new Date(now));
    let initialLogs; const errors=[];page.on('pageerror',e=>errors.push(e.message));
-   await page.goto(server.url);initialLogs=await page.evaluate(()=>localStorage.getItem('protocol_os_logs'));await page.getByRole('button',{name:'Levels',exact:true}).click();
+   await page.goto(server.url);
+   // On first load the app saves an empty list, then the logs in its own format; snapshot only after that.
+   // Polled from here, not in the page: its clock is paused.
+   let saved=false;for(let i=0;i<200&&!saved;i++){saved=await page.evaluate(raw=>{const v=localStorage.getItem('protocol_os_logs')||'[]';return v!==raw&&JSON.parse(v).length===JSON.parse(raw).length;},JSON.stringify(fixture.logs));if(!saved)await new Promise(r=>setTimeout(r,50));}
+   check(name+' first save finished',saved);
+   initialLogs=await page.evaluate(()=>localStorage.getItem('protocol_os_logs'));await page.getByRole('button',{name:'Levels',exact:true}).click();
    check(name+' tab and current-time title',await page.getByRole('heading',{name:'Levels',exact:true}).isVisible());
    check(name+' four bottom navigation items',await page.locator('.pill-nav-item').count()===4);
    check(name+' route-confirmed numeric amount',await page.locator('.level-card').filter({hasText:'Tirzepatide'}).getByText('5 mg',{exact:true}).isVisible());

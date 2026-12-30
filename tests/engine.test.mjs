@@ -178,7 +178,7 @@ describe('migration m2 (Roman: HGH since Jun 1 + Tren Ace 10 -> 15 mg)', () => {
 
 describe('migration m3 (Roman: Test Prop, Masteron, Tren Ace 5 mg, Clenbuterol)', () => {
   const T3 = '2026-12-05';
-  const done = ['m1_roman_test_daily_anavar_2026-10', 'm2_roman_hgh_tren_2026-11'];
+  const done = ['m1_roman_test_daily_anavar_2026-10', 'm2_roman_hgh_tren_2026-11', 'm5_roman_slu332_bam15_2026-12'];
   const live = {
     protocols: [
       { id: 'p_t', profile: 'Roman', peptideId: 'testosterone', peptideName: 'Testosterone', doseMcg: 50000, doseUnit: 'mg', doseValue: 50, schedule: { days: [1, 3, 5], timeOfDay: 'morning' }, startDate: '2026-05-29', active: true },
@@ -214,7 +214,7 @@ describe('migration m3 (Roman: Test Prop, Masteron, Tren Ace 5 mg, Clenbuterol)'
 
 describe('migration m4 (Roman: Vesugen, Cortagen, Thymalin courses from Dec 12)', () => {
   const T4 = '2026-12-12';
-  const done = ['m1_roman_test_daily_anavar_2026-10', 'm2_roman_hgh_tren_2026-11', 'm3_roman_prop_mast_tren_clen_2026-12'];
+  const done = ['m1_roman_test_daily_anavar_2026-10', 'm2_roman_hgh_tren_2026-11', 'm3_roman_prop_mast_tren_clen_2026-12', 'm5_roman_slu332_bam15_2026-12'];
   const live = {
     protocols: [
       { id: 'p_hcg', profile: 'Roman', peptideId: 'hcg', peptideName: 'HCG', doseMcg: 250, doseUnit: 'IU', doseValue: 250, schedule: { days: [2, 6], timeOfDay: 'morning' }, startDate: '2026-05-29', active: true },
@@ -263,7 +263,13 @@ describe('migration m5 (Roman: SLU-PP-332 and BAM-15 every morning from Dec 29)'
   eq([slu.doseMcg, slu.doseUnit, slu.doseValue, slu.route, slu.schedule.days.length, slu.schedule.timeOfDay, slu.needsReview], [100000, 'mg', 100, 'oral', 7, 'morning', true], 'SLU-PP-332 100 mg every morning, flagged');
   eq([bam.doseMcg, bam.doseUnit, bam.doseValue, bam.route, bam.schedule.days.length, bam.schedule.timeOfDay, bam.needsReview], [50000, 'mg', 50, 'oral', 7, 'morning', true], 'BAM-15 50 mg every morning, flagged');
   for (const p of [slu, bam]) eq([m.activeOn(p, '2026-12-28'), m.activeOn(p, '2026-12-29') && m.dueOn(m.protoAt(p, '2026-12-29'), '2026-12-29'), m.activeOn(p, T5)], [false, true, true], p.peptideName + ' starts Dec 29 and keeps running');
-  eq([P('p_hcg').active, P('p_oldslu').doseMcg, P('p_oldslu').endDate, r.logs.length], [true, 500, '2026-06-14', 1], 'old SLU record, other protocols and logs untouched; nothing logged');
+  eq([P('p_hcg').active, P('p_oldslu').doseMcg, P('p_oldslu').endDate, r.logs[0].doseMcg], [true, 500, '2026-06-14', 500], 'old SLU record, other protocols and logs untouched');
+  eq(r.logs.slice(1).map((l) => [l.peptide, l.datetime, l.doseMcg, l.doseValue, l.protocolId, l.needsReview]), [
+    ['SLU-PP-332', '2026-12-29T06:30', 100000, 100, 'p_m5_slu332', true], ['SLU-PP-332', '2026-12-30T06:30', 100000, 100, 'p_m5_slu332', true],
+    ['BAM-15', '2026-12-29T06:30', 50000, 50, 'p_m5_bam15', true], ['BAM-15', '2026-12-30T06:30', 50000, 50, 'p_m5_bam15', true]], 'both doses logged at 6:30 on Dec 29 and 30');
+  eq(m.runMigrations({ ...r, meta: { migrations: done } }, 'Roman', T5).logs.length, 5, 're-run logs nothing twice');
+  const own = { ...live, logs: live.logs.concat([{ id: 'x', profile: 'Roman', peptideId: 'bam15', peptide: 'BAM-15', datetime: '2026-12-30T06:40', doseMcg: 50000 }]) };
+  eq(m.runMigrations(own, 'Roman', T5).logs.filter((l) => l.peptideId === 'bam15' && l.datetime.startsWith('2026-12-30')).length, 1, 'a dose already logged that day is not duplicated');
   eq([slu.doseMcg / slu.oralPerUnitMcg, bam.doseMcg / bam.oralPerUnitMcg], [1, 1], 'one pill of each');
   eq(m.runMigrations({ ...r, meta: { migrations: done } }, 'Roman', T5).protocols.length, r.protocols.length, 're-run adds nothing');
   const manual = { ...live, protocols: live.protocols.concat([{ id: 'p_x', profile: 'Roman', peptideId: 'custom', peptideName: 'BAM15', doseMcg: 25000, schedule: daily, startDate: T5, active: true }]) };
