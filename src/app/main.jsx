@@ -847,7 +847,7 @@ const MIGRATIONS = [
   {
     // 2026-12-29 (Roman): SLU-PP-332 100 mg and BAM-15 50 mg, every morning before fasted cardio, from Dec 29.
     // Dose check: SLU-PP-332 is 200x his last logged dose (500 mcg, 2026-06-14); BAM-15 is first-time. Both flagged.
-    // Route was not stated; oral assumed. No end date given. Nothing is logged: every dose is the user's to log.
+    // Roman confirmed the pills (2026-12-30): SLU-PP-332 100 mg each, BAM-15 50 mg each, so one of each. No end date given. Nothing is logged: every dose is the user's to log.
     // A compound the user already added in the app is left alone, not duplicated.
     id: 'm5_roman_slu332_bam15_2026-12', profile: 'Roman',
     appliesTo({ protocols, logs }) {
@@ -865,10 +865,10 @@ const MIGRATIONS = [
       const running = (pid, rx) => ps.some(p => p.profile === 'Roman' && (p.peptideId === pid || rx.test(p.peptideName || '')) && (activeOn(p, START) || activeOn(p, day)));
       const add = (proto, rx) => {
         if (ps.some(p => p.id === proto.id) || running(proto.peptideId, rx)) return;
-        ps.unshift({ profile: 'Roman', route: 'oral', oralPerUnitMcg: null, oralUnitLabel: 'mg', schedule: daily, cycleDays: null, active: true, createdAt: now, needsReview: true, startDate: START, ...proto });
+        ps.unshift({ profile: 'Roman', route: 'oral', oralUnitLabel: 'mg', schedule: daily, cycleDays: null, active: true, createdAt: now, needsReview: true, startDate: START, ...proto });
       };
-      add({ id: 'p_m5_bam15', peptideId: 'bam15', peptideName: 'BAM-15', doseMcg: 50000, doseUnit: 'mg', doseValue: 50 }, /bam-?15/i);
-      add({ id: 'p_m5_slu332', peptideId: 'slu-pp-332', peptideName: 'SLU-PP-332', doseMcg: 100000, doseUnit: 'mg', doseValue: 100 }, /slu-?pp-?332/i);
+      add({ id: 'p_m5_bam15', peptideId: 'bam15', peptideName: 'BAM-15', doseMcg: 50000, doseUnit: 'mg', doseValue: 50, oralPerUnitMcg: 50000 }, /bam-?15/i);
+      add({ id: 'p_m5_slu332', peptideId: 'slu-pp-332', peptideName: 'SLU-PP-332', doseMcg: 100000, doseUnit: 'mg', doseValue: 100, oralPerUnitMcg: 100000 }, /slu-?pp-?332/i);
       return { protocols: ps, logs };
     }
   }

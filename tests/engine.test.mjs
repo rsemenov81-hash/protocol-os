@@ -264,6 +264,7 @@ describe('migration m5 (Roman: SLU-PP-332 and BAM-15 every morning from Dec 29)'
   eq([bam.doseMcg, bam.doseUnit, bam.doseValue, bam.route, bam.schedule.days.length, bam.schedule.timeOfDay, bam.needsReview], [50000, 'mg', 50, 'oral', 7, 'morning', true], 'BAM-15 50 mg every morning, flagged');
   for (const p of [slu, bam]) eq([m.activeOn(p, '2026-12-28'), m.activeOn(p, '2026-12-29') && m.dueOn(m.protoAt(p, '2026-12-29'), '2026-12-29'), m.activeOn(p, T5)], [false, true, true], p.peptideName + ' starts Dec 29 and keeps running');
   eq([P('p_hcg').active, P('p_oldslu').doseMcg, P('p_oldslu').endDate, r.logs.length], [true, 500, '2026-06-14', 1], 'old SLU record, other protocols and logs untouched; nothing logged');
+  eq([slu.doseMcg / slu.oralPerUnitMcg, bam.doseMcg / bam.oralPerUnitMcg], [1, 1], 'one pill of each');
   eq(m.runMigrations({ ...r, meta: { migrations: done } }, 'Roman', T5).protocols.length, r.protocols.length, 're-run adds nothing');
   const manual = { ...live, protocols: live.protocols.concat([{ id: 'p_x', profile: 'Roman', peptideId: 'custom', peptideName: 'BAM15', doseMcg: 25000, schedule: daily, startDate: T5, active: true }]) };
   const mr = m.runMigrations(manual, 'Roman', T5);
