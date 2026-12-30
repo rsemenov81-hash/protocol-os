@@ -243,3 +243,30 @@ describe('migration m4 (Roman: Vesugen, Cortagen, Thymalin courses from Dec 12)'
   eq(m.runMigrations(manual, 'Roman', T4).protocols.filter((p) => p.peptideId === 'thymalin').length, 1, 'a Thymalin course already added in the app is not duplicated');
   eq(m.runMigrations(live, 'Scott', T4).changed, false, 'Roman only');
 });
+
+describe('migration m5 (Roman: SLU-PP-332 and BAM-15 every morning from Dec 29)', () => {
+  const T5 = '2026-12-30';
+  const done = ['m1_roman_test_daily_anavar_2026-10', 'm2_roman_hgh_tren_2026-11', 'm3_roman_prop_mast_tren_clen_2026-12', 'm4_roman_vesugen_cortagen_thymalin_2026-12'];
+  const daily = { days: [0, 1, 2, 3, 4, 5, 6], timeOfDay: 'morning' };
+  const live = {
+    protocols: [
+      { id: 'p_hcg', profile: 'Roman', peptideId: 'hcg', peptideName: 'HCG', doseMcg: 250, doseUnit: 'IU', doseValue: 250, schedule: { days: [2, 6], timeOfDay: 'morning' }, startDate: '2026-05-29', active: true },
+      { id: 'p_oldslu', profile: 'Roman', peptideId: 'slu-pp-332', peptideName: 'SLU-PP-332', doseMcg: 500, schedule: daily, startDate: '2026-05-29', endDate: '2026-06-14', active: false },
+    ],
+    logs: [{ id: 'l_s', protocolId: 'p_oldslu', peptideId: 'slu-pp-332', peptide: 'SLU-PP-332', profile: 'Roman', datetime: '2026-06-14T22:24', doseMcg: 500 }],
+    vials: [], meta: { migrations: done },
+  };
+  const r = m.runMigrations(live, 'Roman', T5);
+  const P = (id) => r.protocols.find((p) => p.id === id);
+  const slu = P('p_m5_slu332'), bam = P('p_m5_bam15');
+  eq(r.meta.migrations.includes('m5_roman_slu332_bam15_2026-12'), true, 'm5 marker written');
+  eq([slu.doseMcg, slu.doseUnit, slu.doseValue, slu.route, slu.schedule.days.length, slu.schedule.timeOfDay, slu.needsReview], [100000, 'mg', 100, 'oral', 7, 'morning', true], 'SLU-PP-332 100 mg every morning, flagged');
+  eq([bam.doseMcg, bam.doseUnit, bam.doseValue, bam.route, bam.schedule.days.length, bam.schedule.timeOfDay, bam.needsReview], [50000, 'mg', 50, 'oral', 7, 'morning', true], 'BAM-15 50 mg every morning, flagged');
+  for (const p of [slu, bam]) eq([m.activeOn(p, '2026-12-28'), m.activeOn(p, '2026-12-29') && m.dueOn(m.protoAt(p, '2026-12-29'), '2026-12-29'), m.activeOn(p, T5)], [false, true, true], p.peptideName + ' starts Dec 29 and keeps running');
+  eq([P('p_hcg').active, P('p_oldslu').doseMcg, P('p_oldslu').endDate, r.logs.length], [true, 500, '2026-06-14', 1], 'old SLU record, other protocols and logs untouched; nothing logged');
+  eq(m.runMigrations({ ...r, meta: { migrations: done } }, 'Roman', T5).protocols.length, r.protocols.length, 're-run adds nothing');
+  const manual = { ...live, protocols: live.protocols.concat([{ id: 'p_x', profile: 'Roman', peptideId: 'custom', peptideName: 'BAM15', doseMcg: 25000, schedule: daily, startDate: T5, active: true }]) };
+  const mr = m.runMigrations(manual, 'Roman', T5);
+  eq([mr.protocols.filter((p) => /bam-?15/i.test(p.peptideName)).length, mr.protocols.find((p) => p.id === 'p_x').doseMcg], [1, 25000], 'a BAM-15 entry already added in the app is kept, not duplicated');
+  eq(m.runMigrations(live, 'Scott', T5).changed, false, 'Roman only');
+});
