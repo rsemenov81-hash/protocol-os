@@ -34,7 +34,7 @@ const FIXTURE = {
   ],
   logs: [],
   // m2 (HGH + Tren back-fill), m3 (Dec 5 stack change) and m4 (Dec 12 bioregulators) would reshape this screen fixture; screens stay at four.
-  meta: { migrations: ['m2_roman_hgh_tren_2026-11', 'm3_roman_prop_mast_tren_clen_2026-12', 'm4_roman_vesugen_cortagen_thymalin_2026-12'] },
+  meta: { migrations: ['m2_roman_hgh_tren_2026-11', 'm3_roman_prop_mast_tren_clen_2026-12', 'm4_roman_vesugen_cortagen_thymalin_2026-12', 'm5_roman_slu332_bam15_2026-12'] },
 };
 const results = [];
 const check = (name, ok, detail) => { results.push({ name, ok: !!ok }); console.log((ok ? 'ok   ' : 'FAIL ') + name + (!ok && detail ? ' — ' + detail : '')); };

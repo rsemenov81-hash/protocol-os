@@ -1612,6 +1612,7 @@ input[type=range].aurora-range::-moz-range-thumb{width:28px;height:28px;border:n
     { id: "reini-salman", name: "Reini Salman", category: "Healing", icon: "🧫", purpose: "Kidney bioregulator (alternative oral formulation).", benefits: ["Kidney support"], protocol: { doseRange: "4 pills daily", defaultDoseMcg: 0, timing: "AM/PM before eating", cycle: "10 days", cycleDays: 10, route: "Oral" }, reconstitution: { typicalVialMg: 0, defaultDiluentMl: 0 }, synergy: ["Pielotax"], avoid: ["No major issues"], contraindications: ["Pregnancy"] },
     { id: "5-amino-1mq", name: "5-Amino-1MQ", category: "GLP-1 / Metabolic", icon: "📉", purpose: "NNMT inhibitor (small molecule) that boosts SAM and NAD+ for fat loss and metabolism.", benefits: ["Fat loss", "Metabolic flexibility", "NAD+ boost", "Insulin sensitivity"], protocol: { doseRange: "50 mg rest, 100 mg cardio days", defaultDoseMcg: 5e4, timing: "AM", cycle: "30-42 days", cycleDays: 35, route: "Oral" }, reconstitution: { typicalVialMg: 0, defaultDiluentMl: 0 }, synergy: ["MOTS-c", "Cardio"], avoid: ["No major issues"], contraindications: ["Pregnancy"] },
     { id: "slu-pp-332", name: "SLU-PP-332", category: "GLP-1 / Metabolic", icon: "⚡", purpose: "ERR (estrogen-related receptor) agonist (small molecule); exercise mimetic.", benefits: ["Endurance enhancement", "Fat oxidation", "Mitochondrial biogenesis"], protocol: { doseRange: "500-1000 mcg", defaultDoseMcg: 1e3, timing: "Pre-workout AM", cycle: "4-6 weeks", cycleDays: 35, route: "Oral" }, reconstitution: { typicalVialMg: 0, defaultDiluentMl: 0 }, synergy: ["MOTS-c", "Cardio"], avoid: ["Excessive dosing"], contraindications: ["Pregnancy"] },
+    { id: "bam15", name: "BAM-15", category: "GLP-1 / Metabolic", icon: "🔥", purpose: "Mitochondrial uncoupler (small molecule); makes cells burn fuel as heat. Animal and lab data only.", benefits: ["Fat loss (mice)", "Insulin sensitivity (mice)"], protocol: { doseRange: "No established human dose", defaultDoseMcg: 0, timing: "AM", cycle: "Experimental", cycleDays: 30, route: "Oral" }, reconstitution: { typicalVialMg: 0, defaultDiluentMl: 0 }, synergy: [], avoid: ["DNP or any other uncoupler", "Heat, dehydration", "Stimulants"], contraindications: ["Fever", "Pregnancy"] },
     { id: "hcg", name: "HCG", category: "GLP-1 / Metabolic", icon: "💉", purpose: "Human Chorionic Gonadotropin; mimics LH to maintain testicular function during TRT or restart natural production.", benefits: ["Maintains testicle size on TRT", "Natural production restart", "Fertility support"], protocol: { doseRange: "250-500 IU 2-3× weekly", defaultDoseMcg: 500, timing: "Same days weekly", cycle: "Cycled / TRT support", cycleDays: 84, route: "SubQ" }, reconstitution: { typicalVialMg: 0, defaultDiluentMl: 5 }, synergy: ["TRT", "Kisspeptin-10"], avoid: ["Excessive doses (estrogen)"], contraindications: ["Hormone-sensitive cancers", "Pregnancy"] },
     { id: "dihexa", name: "Dihexa", category: "Cognitive", icon: "🧠", purpose: "Hepatocyte growth factor analog; nootropic with strong synaptogenic effects.", benefits: ["Synapse formation", "Memory enhancement", "Long-term potentiation"], protocol: { doseRange: "5-25 mg oral daily", defaultDoseMcg: 5e3, timing: "AM with food", cycle: "4-12 weeks", cycleDays: 60, route: "Oral" }, reconstitution: { typicalVialMg: 0, defaultDiluentMl: 0 }, synergy: ["Cerebrolysin", "Lion's Mane"], avoid: ["No major issues"], contraindications: ["Active malignancy (caution)", "Pregnancy"] },
     { id: "ara-290", name: "ARA-290 (Cibinetide)", category: "Healing", icon: "🩹", purpose: "EPO-derived peptide for neuropathic pain and anti-inflammatory effects.", benefits: ["Neuropathy relief", "Anti-inflammatory", "Tissue repair"], protocol: { doseRange: "4-16 mg daily", defaultDoseMcg: 8e3, timing: "Any time", cycle: "4-12 weeks", cycleDays: 60, route: "SubQ" }, reconstitution: { typicalVialMg: 16, defaultDiluentMl: 2 }, synergy: ["BPC-157", "TB-500"], avoid: ["No major issues"], contraindications: ["Pregnancy"] },
@@ -2436,6 +2437,59 @@ input[type=range].aurora-range::-moz-range-thumb{width:28px;height:28px;border:n
         add({ id: "p_m4_cortagen", peptideId: "cortagen", peptideName: "Cortagen", doseMcg: 1e3, doseUnit: "mg", doseValue: 1, cycleDays: 20, endDate: "2026-12-31" }, /cortagen/i);
         add({ id: "p_m4_thymalin", peptideId: "thymalin", peptideName: "Thymalin", doseMcg: 5e3, doseUnit: "mg", doseValue: 5, cycleDays: 10, endDate: "2026-12-21" }, /thymalin/i);
         return { protocols: ps, logs };
+      }
+    },
+    {
+      // 2026-12-29 (Roman): SLU-PP-332 100 mg and BAM-15 50 mg, every morning before fasted cardio, from Dec 29.
+      // Dose check: SLU-PP-332 is 200x his last logged dose (500 mcg, 2026-06-14); BAM-15 is first-time. Both flagged.
+      // Roman confirmed the pills (2026-12-30): SLU-PP-332 100 mg each, BAM-15 50 mg each, so one of each. No end date given. He took one of each at 6:30 AM on
+      // Dec 29 and Dec 30; those four doses are back-filled unless that day already has an entry for the compound.
+      // A compound the user already added in the app is left alone, not duplicated.
+      id: "m5_roman_slu332_bam15_2026-12",
+      profile: "Roman",
+      appliesTo({ protocols, logs }) {
+        const historic = (d) => dkValid(dkOf(d)) && dkOf(d) <= "2026-10-02";
+        return protocols.some((p) => p.profile === "Roman" && historic(p.startDate)) || logs.some((l) => l.profile === "Roman" && historic(l.datetime));
+      },
+      run({ protocols, logs }, todayDk) {
+        const START = "2026-12-29";
+        let ps = protocols.slice(), ls = logs.slice();
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const daily = { days: ALL_DAYS.slice(), timeOfDay: "morning" };
+        const day = todayDk && todayDk > START ? todayDk : START;
+        const running = (pid, rx) => ps.some((p) => p.profile === "Roman" && (p.peptideId === pid || rx.test(p.peptideName || "")) && (activeOn(p, START) || activeOn(p, day)));
+        const add = (proto, rx) => {
+          if (ps.some((p) => p.id === proto.id) || running(proto.peptideId, rx)) return;
+          ps.unshift({ profile: "Roman", route: "oral", oralUnitLabel: "mg", schedule: daily, cycleDays: null, active: true, createdAt: now, needsReview: true, startDate: START, ...proto });
+        };
+        add({ id: "p_m5_bam15", peptideId: "bam15", peptideName: "BAM-15", doseMcg: 5e4, doseUnit: "mg", doseValue: 50, oralPerUnitMcg: 5e4 }, /bam-?15/i);
+        add({ id: "p_m5_slu332", peptideId: "slu-pp-332", peptideName: "SLU-PP-332", doseMcg: 1e5, doseUnit: "mg", doseValue: 100, oralPerUnitMcg: 1e5 }, /slu-?pp-?332/i);
+        const fill = (pid, name, rx, mcg) => {
+          const proto = ps.find((p) => p.profile === "Roman" && (p.peptideId === pid || rx.test(p.peptideName || "")) && (activeOn(p, START) || activeOn(p, day)));
+          for (const d of ["2026-12-29", "2026-12-30"]) {
+            const id = "bf_m5_" + pid + "_" + d;
+            if (ls.some((l) => l.id === id || l.profile === "Roman" && dkOf(l.datetime) === d && (l.peptideId === pid || rx.test((l.peptide || "") + " " + (l.peptideName || "") + " " + (l.customName || ""))))) continue;
+            ls = ls.concat([{
+              id,
+              peptide: name,
+              peptideId: pid,
+              vialId: null,
+              protocolId: proto ? proto.id : null,
+              profile: "Roman",
+              datetime: d + "T06:30",
+              doseMcg: mcg,
+              doseUnit: "mg",
+              doseValue: mcg / 1e3,
+              doseMl: null,
+              notes: "Back-dated · 1 pill (" + mcg / 1e3 + " mg), before fasted cardio",
+              backfilled: true,
+              needsReview: true
+            }]);
+          }
+        };
+        fill("slu-pp-332", "SLU-PP-332", /slu-?pp-?332/i, 1e5);
+        fill("bam15", "BAM-15", /bam-?15/i, 5e4);
+        return { protocols: ps, logs: ls };
       }
     }
   ];

@@ -33,7 +33,7 @@ const FIXTURE = {
   logs: [],
   // m3 (Dec 5, pinned to real dates) would finish the testosterone this scenario logs; engine.test.mjs covers it.
   // m4 (Dec 12 bioregulator courses) would add three compounds to this scenario; engine.test.mjs covers it.
-  meta: { migrations: ['m3_roman_prop_mast_tren_clen_2026-12', 'm4_roman_vesugen_cortagen_thymalin_2026-12'] },
+  meta: { migrations: ['m3_roman_prop_mast_tren_clen_2026-12', 'm4_roman_vesugen_cortagen_thymalin_2026-12', 'm5_roman_slu332_bam15_2026-12'] },
 };
 
 const results = [];
